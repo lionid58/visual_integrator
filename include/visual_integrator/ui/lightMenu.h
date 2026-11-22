@@ -1,6 +1,5 @@
 #pragma once
 #include <imgui.h>
-#include <iostream>
 #include "visual_integrator/ui/LightSettings.h"
 
 

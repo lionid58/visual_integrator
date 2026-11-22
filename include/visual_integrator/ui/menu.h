@@ -3,16 +3,15 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 #include "visual_integrator/ui/lightmenu.h"
+#include "visual_integrator/ui/SettingMenu.h"
 #include "visual_integrator/ui/LightSettings.h"
 
 namespace visual_integrator{
 
 class Menu{
 public:
-  float xRange[2] = {-1.0f, 1.0f};
-  float yRange[2] = {-1.0f, 1.0f};
-  float zRange[2] = {-1.0f, 1.0f};
-  char strFunc[128] = "";
+  char strFunc[128] = "z - x^2 + y^2";
+  char strArea[128] = "x^2 + y^2 < 4";
 
   bool startCalc = false;
   bool openDemoWind = false;
@@ -25,6 +24,7 @@ public:
   void Show();
 
   LightMenu lightmenu;
+  SettingMenu settingmenu;
 
  private:
   static void HelpMarker(const char* desc);

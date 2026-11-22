@@ -287,7 +287,7 @@ void Renderer::SetSize(int framebuffer_width, int framebuffer_height) {
 }
 void Renderer::SetDefoultPos() {
   rotMatrix = glm::mat4(1.0f);
-  distance = 6.0f;
+  distance = 2.0f;
 }
 void Renderer::SetLightData(LightSettings* light) { localLightsettings = light; };
 void Renderer::SetVideoData() {
