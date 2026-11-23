@@ -18,6 +18,8 @@ class Renderer {
     // вот так мы связываем меню и рендер
 	void SetLightData(LightSettings* light);
 	void SetVideoData();
+	void UpdateMesh(const std::vector<float>& vertices,
+                const std::vector<unsigned int>& indices);
 
 	unsigned int BuildShader(const char* vertexPath, const char* fragmentPath);
 	void BuildViewMatrixs();

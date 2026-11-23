@@ -5,8 +5,8 @@
 #include "visual_integrator/ui/LightSettings.h"
 #include "visual_integrator/platform/window.h"
 #include "visual_integrator/rendering/renderer.h"
-#include "visual_integrator/mathcore/parser.h"
-#include "visual_integrator/mathcore/areaParser.h"
+#include "visual_integrator/mathcore/meshBuilder.h"
+
 
 namespace visual_integrator {
 int run();

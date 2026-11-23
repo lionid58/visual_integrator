@@ -13,8 +13,7 @@ int run()
     renderer.SetLightData(&globalLightsettings);
     Menu menu;
     menu.lightmenu.SetLightData(&globalLightsettings);
-	ParserFunc parser;
-    AreaParser areaParser;
+    MeshBuilder meshbuilder;
 
 	//glViewport(0, 0, framebuffer_width, framebuffer_height);
     renderer.SetVideoData();
@@ -104,10 +103,12 @@ int run()
 
 		if (menu.startCalc)
 		{
-          parser.ParseFunc(menu.strFunc);
-          areaParser.ParseArea(menu.strArea);
-          std::cout << "0 0 0 -> " << std::boolalpha << areaParser.IsInside(0, 0, 0) << std::endl;
-          std::cout << "3 3 3 -> " << std::boolalpha << areaParser.IsInside(3, 3, 3) << std::endl;
+          meshbuilder.SetSurface(menu.strFunc);
+          meshbuilder.SetArea(menu.strArea);
+          meshbuilder.Build();
+
+          renderer.UpdateMesh(meshbuilder.GetVertices(), meshbuilder.GetIndices());
+          frameChange = true;
           menu.startCalc = false;
 		}
 

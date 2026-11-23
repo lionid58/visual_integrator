@@ -11,7 +11,7 @@ public:
   mu::Parser parserF;
   double var_x = 0, var_y = 0, var_z = 0;
 
-  void ParseFunc(const std::string strFunc);
+  void ParseFunc(const std::string& strFunc);
   double Evaluate(double var_x, double var_y, double var_z);
 
    ParserFunc();

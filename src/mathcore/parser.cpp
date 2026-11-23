@@ -1,7 +1,7 @@
 #include "visual_integrator/mathcore/parser.h"
 namespace visual_integrator {
 
-void ParserFunc::ParseFunc(const std::string strFunc) { 
+void ParserFunc::ParseFunc(const std::string& strFunc) { 
 	try {
           parserF.SetExpr(strFunc);
 	} 

@@ -656,6 +656,27 @@ void Renderer::RenderShadowPass() const {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+void Renderer::UpdateMesh(const std::vector<float>& vertices,
+                          const std::vector<unsigned int>& indices) {
+  if (vertices.empty() || indices.empty()) {
+    vertexCount = 0;
+    return;
+  }
+
+  glBindVertexArray(VAO);
+
+  glBindBuffer(GL_ARRAY_BUFFER, VBO);
+  glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(),
+               GL_DYNAMIC_DRAW);
+
+  glBindVertexArray(0);
+
+  vertexCount = static_cast<GLsizei>(indices.size());
+}
+
 Renderer::~Renderer()
 {
   glDeleteVertexArrays(1, &VAO);

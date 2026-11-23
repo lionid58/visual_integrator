@@ -72,8 +72,6 @@ void AreaParser::ProcessToken(const std::string& rawtoken)
     else B += rawtoken[i];
   }
 
-  std::cout << A << " | " << B << std::endl;
-
   if (A.empty() || B.empty()) {
     throw std::invalid_argument("Неполное неравенство: " + rawtoken);
   }

@@ -1,0 +1,56 @@
+#pragma once
+#include <vector>
+#include "visual_integrator/mathcore/Points.h"
+#include "visual_integrator/mathcore/parser.h"
+#include "visual_integrator/mathcore/areaParser.h"
+
+namespace visual_integrator {
+
+class MeshBuilder
+{
+public:
+	MeshBuilder()  = default;
+	~MeshBuilder() = default;
+
+	int SetSurface(const std::string& strFunc);
+	int SetArea(const std::string& strFunc);
+
+	// Эта функция будет создавать массив точкек секти,
+	// в процесс чего проверять принадлежность точки к области
+	void InitMesh();
+	void Build();
+	const std::vector<float>& GetVertices() const { return renderVertices; }
+	const std::vector<unsigned int>& GetIndices() const { return surfaceIndices; }
+
+private:
+	ParserFunc surfaceParser;
+    AreaParser areaParser;
+
+	// оформление 
+	float r = 228.0 / 255.0, g = 93.0 / 255.0, b = 89.0 / 255.0;
+
+	// начальная сетка
+	double x_min = -5, x_max = 5;
+	double y_min = -5, y_max = 5;
+    double stepX = 0, stepY = 0;
+	int countCells = 80;
+    void GetCoordSteps();
+	Point2D GetNodeCoord(int i, int j) const;
+
+	// mesh содержит номера только подходящих звеньев 0, 1, 2...
+	// если номер не подходит, то на этом месте стоит -1
+	std::vector<std::vector<int>> mesh;
+	// точки поверхности
+	std::vector<Point3D> surfacePoints;
+	// треугольникеи построенные по точкам поверхности
+	std::vector<unsigned int> surfaceIndices;
+	// массив содержащий точки и цвет
+	std::vector<float> renderVertices;
+
+	// достраиваем точки лежащие на рёбрах сетки
+	void TriangulateSurface();
+	Point3D dichotomy(Point2D inside, Point2D outside);
+	void PackVertices();
+};
+
+}  // namespace visual_integrator
