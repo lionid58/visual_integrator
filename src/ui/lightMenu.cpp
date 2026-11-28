@@ -5,7 +5,7 @@ bool LightMenu::LightShow() {
 
   bool changed = false;
   ImGui::Checkbox("start light game", &localLightsettings->lightgame);
-  if (!localLightsettings->lightgame) return changed;
+  //if (!localLightsettings->lightgame) changed = changed;
   //--------------BACKGROUND--------------------
   ImGui::SeparatorText("BACKGROUND");
   //ImGui::Checkbox("background light", &localLightsettings->back_Light);

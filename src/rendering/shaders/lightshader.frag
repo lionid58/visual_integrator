@@ -18,7 +18,6 @@ uniform bool useSpotlight;
 
 // --- КАРТЫ ТЕНЕЙ ---
 uniform sampler2D shadowMapSun;
-uniform sampler2D shadowMapLamp;
 uniform sampler2D shadowMapSpot;
 
 // --- СТРУКТУРЫ ИСТОЧНИКОВ СВЕТА ---
@@ -64,21 +63,26 @@ float CalcAttenuation(float dist) {
 
 // Возвращает 1.0, если точка в тени, и 0.0, если освещена
 float CalcShadow(mat4 lightSpaceMatrix, sampler2D shadowMap, vec3 normal, vec3 lightDir) {
-    vec4 fragPosLightSpace = lightSpaceMatrix * vec4(FragPos, 1.0);
-    // Перспективное деление (нужно для перспективных матриц лампы и прожектора)
+    float cosTheta = dot(normal, lightDir);
+    // Грань отвёрнута от источника — прямой свет на неё не падает
+    if (cosTheta <= 0.0)
+        return 1.0;
+
+    // Смещение в мировых координатах работает одинаково на любом расстоянии
+    float normalOffset = mix(0.015, 0.002, cosTheta);
+    vec4 fragPosLightSpace = lightSpaceMatrix * vec4(FragPos + normal * normalOffset, 1.0);
+
     vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    // Перевод из диапазона [-1, 1] в текстурные координаты [0, 1]
     projCoords = projCoords * 0.5 + 0.5;
 
-    // Если точка за пределами видимости источника, тени нет
-    if (projCoords.z > 1.0 || projCoords.z < 0.0)
+    if (projCoords.z > 1.0 || projCoords.z < 0.0 ||
+        projCoords.x < 0.0 || projCoords.x > 1.0 ||
+        projCoords.y < 0.0 || projCoords.y > 1.0)
         return 0.0;
 
     float currentDepth = projCoords.z;
-    // Смещение (bias) зависит от угла падения луча и защищает от полос самозатенения
-    float bias = max(0.005 * (1.0 - dot(normal, lightDir)), 0.0005);
+    float bias = 0.0005;
 
-    // Мягкие тени (PCF 3x3)
     float shadow = 0.0;
     vec2 texelSize = 1.0 / textureSize(shadowMap, 0);
     for (int x = -1; x <= 1; ++x) {
@@ -88,6 +92,26 @@ float CalcShadow(mat4 lightSpaceMatrix, sampler2D shadowMap, vec3 normal, vec3 l
         }
     }
     return shadow / 9.0;
+}
+
+uniform samplerCube shadowMapLamp;
+uniform float pointShadowFarPlane;
+
+float CalcPointShadow(vec3 fragPos, vec3 normal, vec3 lightDir) {
+    float cosTheta = dot(normal, lightDir);
+    if (cosTheta <= 0.0)
+        return 1.0;
+
+    vec3 samplePos = fragPos + normal * mix(0.02, 0.005, cosTheta);
+    vec3 fragToLight = samplePos - pointLight.position;
+    float currentDepth = length(fragToLight);
+
+    if (currentDepth >= pointShadowFarPlane)
+        return 0.0;
+
+    float closestDepth = texture(shadowMapLamp, fragToLight).r * pointShadowFarPlane;
+    float bias = 0.01; // В линейных мировых единицах — стабильно на любой дистанции
+    return (currentDepth - bias > closestDepth) ? 1.0 : 0.0;
 }
 
 
@@ -115,7 +139,7 @@ void main()
         vec3 lightDir = normalize(pointLight.position - FragPos);
         float dist = length(pointLight.position - FragPos);
         float attenuation = CalcAttenuation(dist);
-        float shadow = CalcShadow(pointLight.lightSpaceMatrix, shadowMapLamp, norm, lightDir);
+        float shadow = CalcPointShadow(FragPos, norm, lightDir);
 
         totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, norm, pointLight.color) * attenuation;
         totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, norm, viewDir, pointLight.color) * attenuation;

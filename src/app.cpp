@@ -108,6 +108,8 @@ int run()
           meshbuilder.Build();
 
           renderer.UpdateMesh(meshbuilder.GetVertices(), meshbuilder.GetIndices());
+          renderer.FitCameraToBounds(meshbuilder.GetBounds());
+
           frameChange = true;
           menu.startCalc = false;
 		}

@@ -3,6 +3,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include "visual_integrator/ui/LightSettings.h"
+#include "visual_integrator/rendering/meshbounds.h"
+#include <algorithm>
+#include <cmath>
 
 namespace visual_integrator {
 
@@ -30,9 +33,11 @@ class Renderer {
 	// Управление свободной камерой для режима Light Game
     void MoveCamera(float forward, float right, float up, float dt);
     void RotateCamera(float deltaX, float deltaY);
+	void FitCameraToBounds(const MeshBounds& bounds);
 
   private:
     LightSettings* localLightsettings = nullptr;
+	
 	/*
 	// VAO - ?
 	// VBO - vertices buffer object
@@ -58,7 +63,7 @@ class Renderer {
     void RenderLightSource() const;
 
 	// Параметры свободной камеры
-    glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 2.0f);
+    glm::vec3 cameraPos = glm::vec3(2.0f, 2.0f, 2.0f);
     glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
     glm::vec3 cameraUp = glm::vec3(0.0f, 1.0f, 0.0f);
     float yaw = -90.0f;  // взгляд вдоль -Z
@@ -73,6 +78,26 @@ class Renderer {
 
     void InitShadowMap();
     void RenderShadowPass() const;
+
+	glm::vec3 objectCenter = glm::vec3(0.0f);
+    float objectRadius = 1.0f;
+    float defaultDistance = 2.0f;
+    float minDistance = 0.5f;
+    float zoomStep = 0.2f;
+    float fovDegrees = 60.0f;
+    float zNear = 0.1f;
+    float zFar = 100.0f;
+
+	//Карта теней для Лампы
+    static const unsigned int POINT_SHADOW_SIZE = 1024;
+    unsigned int pointShadowShaderProgram = 0;
+    unsigned int pointDepthFBO = 0;
+    unsigned int depthCubemap = 0;
+    glm::mat4 pointShadowMatrices[6];
+    float pointShadowFarPlane = 25.0f;
+
+    void InitPointShadowMap();
+
 };
 
 }  // namespace visual_integrator

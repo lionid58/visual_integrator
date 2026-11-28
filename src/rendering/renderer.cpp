@@ -20,6 +20,7 @@ Renderer::Renderer() {
   basicshaderProgram = BuildShader("shaders/shader.vert", "shaders/shader.frag");
   lightshaderProgram = BuildShader("shaders/lightshader.vert", "shaders/lightshader.frag");
   shadowShaderProgram = BuildShader("shaders/shadow.vert", "shaders/shadow.frag");
+  pointShadowShaderProgram = BuildShader("shaders/point_shadow.vert", "shaders/point_shadow.frag");
 
   // эта строка отвечает за обработку глубины
   glEnable(GL_DEPTH_TEST);
@@ -57,6 +58,7 @@ Renderer::Renderer() {
   InitAxes();
   InitLightSource();
   InitShadowMap();
+  InitPointShadowMap();
 }
 
 void Renderer::InitAxes() {
@@ -285,10 +287,6 @@ void Renderer::SetSize(int framebuffer_width, int framebuffer_height) {
   screenWidth = framebuffer_width;
   screenHeight = framebuffer_height;
 }
-void Renderer::SetDefoultPos() {
-  rotMatrix = glm::mat4(1.0f);
-  distance = 2.0f;
-}
 void Renderer::SetLightData(LightSettings* light) { localLightsettings = light; };
 void Renderer::SetVideoData() {
   // этот массив позже станет изменяемым по нажатию кнопки "start"
@@ -415,9 +413,11 @@ void Renderer::BuildViewMatrixs(){
         sunSourse_MVP = mainProj * mainView * sModel;
         // -------------------------
 
-        glm::mat4 lightProj = glm::ortho(-4.0f, 4.0f, -4.0f, 4.0f, 0.1f, 20.0f);
-        glm::mat4 lightView =
-            glm::lookAt(sunDir * 6.0f, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        float shadowExtent = std::max(5.0f, objectRadius * 1.5f);
+        glm::mat4 lightProj = glm::ortho(-shadowExtent, shadowExtent, -shadowExtent, shadowExtent,
+                                         0.1f, shadowExtent * 5.0f);
+        glm::mat4 lightView = glm::lookAt(sunDir * (shadowExtent * 1.5f), glm::vec3(0.0f),
+                                          glm::vec3(0.0f, 1.0f, 0.0f));
         lightSpaceMatrix[0] = lightProj * lightView;
       }
 
@@ -427,19 +427,28 @@ void Renderer::BuildViewMatrixs(){
         glm::mat4 cubeModel = glm::translate(glm::mat4(1.0f), pos);
         lightSourse_MVP = mainProj * mainView * cubeModel;
 
-        glm::mat4 lightProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 20.0f);
-        // Защита от коллинеарности с вектором Up, если лампа строго над/под (0, 0, 0)
-        glm::vec3 upVec = (std::abs(pos.x) < 0.001f && std::abs(pos.z) < 0.001f)
-                              ? glm::vec3(0.0f, 0.0f, 1.0f)
-                              : glm::vec3(0.0f, 1.0f, 0.0f);
-        glm::mat4 lightView = glm::lookAt(pos, glm::vec3(0.0f), upVec);
-        lightSpaceMatrix[1] = lightProj * lightView;
+        pointShadowFarPlane = std::max(25.0f, objectRadius * 4.0f);
+        glm::mat4 shadowProj =
+            glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, pointShadowFarPlane);
+
+        pointShadowMatrices[0] = shadowProj * glm::lookAt(pos, pos + glm::vec3(1.0f, 0.0f, 0.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[1] = shadowProj * glm::lookAt(pos, pos + glm::vec3(-1.0f, 0.0f, 0.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[2] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 1.0f, 0.0f),
+                                                          glm::vec3(0.0f, 0.0f, 1.0f));
+        pointShadowMatrices[3] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, -1.0f, 0.0f),
+                                                          glm::vec3(0.0f, 0.0f, -1.0f));
+        pointShadowMatrices[4] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 0.0f, 1.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[5] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 0.0f, -1.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
       }
 
       // 2. Матрица теней ПРОЖЕКТОРА (совпадает с позицией и взглядом камеры)
       if (localLightsettings->spotlight) {
         float fov = glm::clamp(localLightsettings->spot_outer_cutoff * 2.0f, 10.0f, 120.0f);
-        glm::mat4 lightProj = glm::perspective(glm::radians(fov), 1.0f, 0.1f, 25.0f);
+        glm::mat4 lightProj = glm::perspective(glm::radians(fov), 1.0f, 0.3f, 25.0f);
         glm::mat4 lightView = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
         lightSpaceMatrix[2] = lightProj * lightView;
       }
@@ -496,11 +505,42 @@ void Renderer::RotateCamera(float deltaX, float deltaY) {
   cameraFront = glm::normalize(front);
 }
 
-void Renderer::ZoomObject(float delta_z) {
-  float zoomSpeed = 0.2f;
-  distance += zoomSpeed * delta_z;
+void Renderer::SetDefoultPos() {
+  rotMatrix = glm::mat4(1.0f);
 
-  if (distance < 0.5) distance = 0.5;
+  rotMatrix = glm::rotate(rotMatrix, glm::radians(30.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+  rotMatrix = glm::rotate(rotMatrix, glm::radians(-45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+  distance = defaultDistance;
+}
+
+void Renderer::FitCameraToBounds(const MeshBounds& bounds) {
+  float safeRadius = std::max(bounds.radius, 0.5f);
+
+  float aspect = (screenHeight > 0)
+                     ? static_cast<float>(screenWidth) / static_cast<float>(screenHeight)
+                     : 1.0f;
+  float halfFovV = glm::radians(fovDegrees) * 0.5f;
+  float halfFovH = std::atan(std::tan(halfFovV) * aspect);
+  float minHalfFov = std::min(halfFovV, halfFovH);
+
+  const float margin = 1.35f;
+  float fitDist = (safeRadius / std::sin(minHalfFov)) * margin;
+
+  objectCenter = bounds.center;
+  objectRadius = safeRadius;
+  defaultDistance = fitDist;
+  distance = fitDist;
+  minDistance = safeRadius * 1.15f;
+
+  zNear = std::max(0.05f, safeRadius * 0.02f);
+  zFar = std::max(100.0f, fitDist + safeRadius * 4.0f);
+  zoomStep = safeRadius * 0.15f;
+}
+
+void Renderer::ZoomObject(float delta_z) {
+  distance += zoomStep * delta_z;
+  if (distance < minDistance) distance = minDistance;
 }
 
 void Renderer::RenderAxes() const{
@@ -532,14 +572,7 @@ void Renderer::RenderLightGame() const {
       const char* matrixNames[3] = {"dirLight.lightSpaceMatrix", "pointLight.lightSpaceMatrix",
                                       "spotLight.lightSpaceMatrix"};
 
-      for (int i = 0; i < 3; ++i) 
-      {
-          glActiveTexture(GL_TEXTURE0 + i);
-          glBindTexture(GL_TEXTURE_2D, depthMap[i]);
-          glUniform1i(glGetUniformLocation(lightshaderProgram, samplerNames[i]), i);
-          glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, matrixNames[i]), 1, GL_FALSE,
-                             glm::value_ptr(lightSpaceMatrix[i]));
-      }
+
       glActiveTexture(GL_TEXTURE0);
 
       int uni_AmbientLight = glGetUniformLocation(lightshaderProgram, "AmbientLight");
@@ -560,6 +593,28 @@ void Renderer::RenderLightGame() const {
                   localLightsettings->specular_intensity);
       glUniform1f(glGetUniformLocation(lightshaderProgram, "shininess"),
                   localLightsettings->shininess);
+
+      // Слот 0: Солнце (2D)
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D, depthMap[0]);
+      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSun"), 0);
+      glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "dirLight.lightSpaceMatrix"), 1,
+                         GL_FALSE, glm::value_ptr(lightSpaceMatrix[0]));
+
+      // Слот 1: Лампа (Cubemap)
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
+      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapLamp"), 1);
+      glUniform1f(glGetUniformLocation(lightshaderProgram, "pointShadowFarPlane"),
+                  pointShadowFarPlane);
+
+      // Слот 2: Прожектор (2D)
+      glActiveTexture(GL_TEXTURE2);
+      glBindTexture(GL_TEXTURE_2D, depthMap[2]);
+      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSpot"), 2);
+      glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "spotLight.lightSpaceMatrix"), 1,
+                         GL_FALSE, glm::value_ptr(lightSpaceMatrix[2]));
+      glActiveTexture(GL_TEXTURE0);
 
       // --- ДАННЫЕ ДЛЯ СОЛНЦА ---
       if (localLightsettings->sunLight) {
@@ -629,30 +684,77 @@ void Renderer::InitShadowMap() {
   }
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
+void Renderer::InitPointShadowMap() {
+  glGenFramebuffers(1, &pointDepthFBO);
+  glGenTextures(1, &depthCubemap);
+
+  glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
+  for (unsigned int i = 0; i < 6; ++i) {
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_DEPTH_COMPONENT, POINT_SHADOW_SIZE,
+                 POINT_SHADOW_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+  }
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, pointDepthFBO);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+                         depthCubemap, 0);
+  glDrawBuffer(GL_NONE);
+  glReadBuffer(GL_NONE);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
 
 void Renderer::RenderShadowPass() const {
-  glUseProgram(shadowShaderProgram);
-  glUniformMatrix4fv(glGetUniformLocation(shadowShaderProgram, "model"), 1, GL_FALSE,
-                     glm::value_ptr(mainModel));
+  glEnable(GL_POLYGON_OFFSET_FILL);
+  glPolygonOffset(2.0f, 4.0f);
 
-  glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
   glBindVertexArray(VAO);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
 
-  bool activeLights[3] = {localLightsettings->sunLight, localLightsettings->lamp,
-                          localLightsettings->spotlight};
-
+  // 1. Солнце (0) и Прожектор (2) — 2D-карты теней
+  glUseProgram(shadowShaderProgram);
+  glUniformMatrix4fv(glGetUniformLocation(shadowShaderProgram, "model"), 1, GL_FALSE,
+                     glm::value_ptr(mainModel));
+  glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
   int uni_lightSpace = glGetUniformLocation(shadowShaderProgram, "lightSpaceMatrix");
 
-  for (int i = 0; i < 3; ++i) {
-    if (!activeLights[i]) continue;
-
-    glBindFramebuffer(GL_FRAMEBUFFER, depthMapFBO[i]);
+  int map2DIndices[2] = {0, 2};
+  bool active2D[2] = {localLightsettings->sunLight, localLightsettings->spotlight};
+  for (int k = 0; k < 2; ++k) {
+    if (!active2D[k]) continue;
+    int idx = map2DIndices[k];
+    glBindFramebuffer(GL_FRAMEBUFFER, depthMapFBO[idx]);
     glClear(GL_DEPTH_BUFFER_BIT);
-    glUniformMatrix4fv(uni_lightSpace, 1, GL_FALSE, glm::value_ptr(lightSpaceMatrix[i]));
+    glUniformMatrix4fv(uni_lightSpace, 1, GL_FALSE, glm::value_ptr(lightSpaceMatrix[idx]));
     glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
   }
 
+  // 2. Лампочка — 6 граней кубической карты
+  if (localLightsettings->lamp) {
+    glUseProgram(pointShadowShaderProgram);
+    glViewport(0, 0, POINT_SHADOW_SIZE, POINT_SHADOW_SIZE);
+    glBindFramebuffer(GL_FRAMEBUFFER, pointDepthFBO);
+
+    glUniformMatrix4fv(glGetUniformLocation(pointShadowShaderProgram, "model"), 1, GL_FALSE,
+                       glm::value_ptr(mainModel));
+    glUniform3fv(glGetUniformLocation(pointShadowShaderProgram, "lightPos"), 1,
+                 glm::value_ptr(localLightsettings->point_light_pos));
+    glUniform1f(glGetUniformLocation(pointShadowShaderProgram, "farPlane"), pointShadowFarPlane);
+
+    int uni_shadowMat = glGetUniformLocation(pointShadowShaderProgram, "shadowMatrix");
+    for (unsigned int face = 0; face < 6; ++face) {
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                             GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, depthCubemap, 0);
+      glClear(GL_DEPTH_BUFFER_BIT);
+      glUniformMatrix4fv(uni_shadowMat, 1, GL_FALSE, glm::value_ptr(pointShadowMatrices[face]));
+      glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
+    }
+  }
+
+  glDisable(GL_POLYGON_OFFSET_FILL);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
@@ -695,6 +797,10 @@ Renderer::~Renderer()
   glDeleteFramebuffers(3, depthMapFBO);
   glDeleteTextures(3, depthMap);
   glDeleteProgram(shadowShaderProgram);
+
+  glDeleteFramebuffers(1, &pointDepthFBO);
+  glDeleteTextures(1, &depthCubemap);
+  glDeleteProgram(pointShadowShaderProgram);
 }
 
 }  // namespace visual_integrator

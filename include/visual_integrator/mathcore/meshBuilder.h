@@ -1,8 +1,12 @@
 #pragma once
 #include <vector>
+#include <utility>
 #include "visual_integrator/mathcore/Points.h"
 #include "visual_integrator/mathcore/parser.h"
 #include "visual_integrator/mathcore/areaParser.h"
+#include "visual_integrator/rendering/meshbounds.h"
+#include<limits>
+#include <algorithm>
 
 namespace visual_integrator {
 
@@ -21,6 +25,9 @@ public:
 	void Build();
 	const std::vector<float>& GetVertices() const { return renderVertices; }
 	const std::vector<unsigned int>& GetIndices() const { return surfaceIndices; }
+
+	//чтобы в режиме просмотра нельзя было оказаться внутри фигуры
+	const MeshBounds& GetBounds() const { return bounds; }
 
 private:
 	ParserFunc surfaceParser;
@@ -46,11 +53,15 @@ private:
 	std::vector<unsigned int> surfaceIndices;
 	// массив содержащий точки и цвет
 	std::vector<float> renderVertices;
+	// массив границ
+	std::vector<std::pair<unsigned int, unsigned int>> borderEdges;
 
 	// достраиваем точки лежащие на рёбрах сетки
 	void TriangulateSurface();
+    void BuildBottomAndWalls();
 	Point3D dichotomy(Point2D inside, Point2D outside);
 	void PackVertices();
+	MeshBounds bounds;
 };
 
 }  // namespace visual_integrator
