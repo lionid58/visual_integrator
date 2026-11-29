@@ -11,17 +11,17 @@ struct LightSettings {
   // если включено, пойдёт игра со светом.
   bool lightgame = false;
 
-  bool sunLight = false;   // бесконечно удалённый источник света
+  bool sunLight = true;   // бесконечно удалённый источник света
   bool lamp = false;	   // точечный источник света
   bool spotlight  = false; // направленный 
 
   //--------------BACKGROUND PARAMETRS--------------------
   // интенсивность фонового света
-  float back_intensity = 0.140f;
+  float back_intensity = 0.200f;
 
  //--------------------------SUN--------------------------
-  float sun_yaw = 45.0f;
-  float sun_pitch = 45.0f;
+  float sun_yaw = 70.0f;
+  float sun_pitch = 12.0f;
   glm::vec3 sun_color = glm::vec3(1.0f, 1.0f, 1.0f);
 
 

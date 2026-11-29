@@ -54,6 +54,8 @@ class Renderer {
 	glm::mat4 main_MVP, light_main_MVP, axes_MVP, lightSourse_MVP, sunSourse_MVP;
 	// mainModel
     glm::mat4 mainModel;
+    // 
+    glm::vec3 activeCamera;
 	// расстояние от камеры
 	float distance = 2.0f;
 	void InitAxes();

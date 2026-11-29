@@ -199,10 +199,7 @@ float LSVertices[] = {
 
 void Renderer::render_frame() const {
   
-  if (localLightsettings->lightgame) 
-  {
-    RenderShadowPass();
-  }
+  RenderShadowPass();
   
   // тут мы назначаем окно 
   glViewport(0, 0, screenWidth, screenHeight);
@@ -215,34 +212,22 @@ void Renderer::render_frame() const {
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
   int uni_MVP = 0, uni_model = 0;
-  if (localLightsettings->lightgame)
-  {
-    glUseProgram(lightshaderProgram);
 
-    // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
-    // матрицы, так как эта строка одинакова, то будем искать её один раз
-    uni_MVP = glGetUniformLocation(lightshaderProgram, "MVP");
-    uni_model = glGetUniformLocation(lightshaderProgram, "model");
+  glUseProgram(lightshaderProgram);
 
-  } 
-  else
-  {
-    glUseProgram(basicshaderProgram);
-    // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
-    // матрицы, так как эта строка одинакова, то будем искать её один раз
-    uni_MVP = glGetUniformLocation(basicshaderProgram, "MVP");
-  }
+  // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
+  // матрицы, так как эта строка одинакова, то будем искать её один раз
+  uni_MVP = glGetUniformLocation(lightshaderProgram, "MVP");
+  uni_model = glGetUniformLocation(lightshaderProgram, "model");
   RenderLightGame();
   // рисуем основную штуку:
   // отправляем нужные матрицы свободные или орбитные
   // свободная - управление на WASD
   // орбитная - только вокруг обьекта
   
+  glUniformMatrix4fv(uni_model, 1, GL_FALSE, glm::value_ptr(mainModel));
   if (localLightsettings->lightgame)
-  {
     glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(light_main_MVP));
-    glUniformMatrix4fv(uni_model, 1, GL_FALSE, glm::value_ptr(mainModel));
-  }
   else
     glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
   // рисуем
@@ -253,9 +238,13 @@ void Renderer::render_frame() const {
   
   
   if (!localLightsettings->lightgame) {
+    glUseProgram(basicshaderProgram);
     // рисуем оси:
     // отправляем нужные матрицы
-    glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(axes_MVP));
+    glUniformMatrix4fv(glGetUniformLocation(basicshaderProgram, "MVP"), 1, GL_FALSE,
+                       glm::value_ptr(axes_MVP));
+    int basic_Ambient = glGetUniformLocation(basicshaderProgram, "AmbientLight");
+    glUniform1f(basic_Ambient, 1.0f);
     // рисуем
     RenderAxes();
   } 
@@ -393,6 +382,7 @@ void Renderer::BuildViewMatrixs(){
         glm::perspective(glm::radians(60.0f), (float)screenWidth / screenHeight, 0.1f, 100.0f);
     if (localLightsettings->lightgame)
     {
+      activeCamera = cameraPos;
       //--------------MAIN MATRIX-----------------
       mainModel = rotMatrix;
       glm::mat4 mainView = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
@@ -455,10 +445,34 @@ void Renderer::BuildViewMatrixs(){
     }
     else
     {
+
         //--------------MAIN MATRIX-----------------
         glm::vec3 orbitCamPos = glm::vec3(0.0f, 0.0f, distance);
+        activeCamera = orbitCamPos;
         mainModel = rotMatrix;
         glm::mat4 mainView = glm::lookAt(orbitCamPos, glm::vec3(0.0f, 0.0f, 0.0f), cameraUp);
+
+        if (localLightsettings->sunLight) {
+          float yawRad = glm::radians(localLightsettings->sun_yaw);
+          float pitchRad = glm::radians(localLightsettings->sun_pitch);
+          glm::vec3 sunDir = glm::normalize(
+              glm::vec3(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad)));
+
+          // --- ВИЗУАЛЬНОЕ СОЛНЦЕ ---
+          // Ставим куб в 50 юнитах от камеры в сторону источника
+          glm::vec3 visualSunPos = orbitCamPos + sunDir * 50.0f;
+          glm::mat4 sModel = glm::translate(glm::mat4(1.0f), visualSunPos);
+          sModel = glm::scale(sModel, glm::vec3(5.0f));  // Делаем куб в 5 раз больше
+          sunSourse_MVP = mainProj * mainView * sModel;
+          // -------------------------
+
+          float shadowExtent = std::max(5.0f, objectRadius * 1.5f);
+          glm::mat4 lightProj = glm::ortho(-shadowExtent, shadowExtent, -shadowExtent, shadowExtent,
+                                           0.1f, shadowExtent * 5.0f);
+          glm::mat4 lightView = glm::lookAt(sunDir * (shadowExtent * 1.5f), glm::vec3(0.0f),
+                                            glm::vec3(0.0f, 1.0f, 0.0f));
+          lightSpaceMatrix[0] = lightProj * lightView;
+        }
 
        
         main_MVP = mainProj * mainView * mainModel;
@@ -566,96 +580,88 @@ void Renderer::RenderLightSource() const {
 
 void Renderer::RenderLightGame() const {
 
-    if (localLightsettings->lightgame)
-    {
-      const char* samplerNames[3] = {"shadowMapSun", "shadowMapLamp", "shadowMapSpot"};
-      const char* matrixNames[3] = {"dirLight.lightSpaceMatrix", "pointLight.lightSpaceMatrix",
-                                      "spotLight.lightSpaceMatrix"};
+    const char* samplerNames[3] = {"shadowMapSun", "shadowMapLamp", "shadowMapSpot"};
+    const char* matrixNames[3] = {"dirLight.lightSpaceMatrix", "pointLight.lightSpaceMatrix",
+                                    "spotLight.lightSpaceMatrix"};
 
 
-      glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0);
 
-      int uni_AmbientLight = glGetUniformLocation(lightshaderProgram, "AmbientLight");
-      glUniform1f(uni_AmbientLight, localLightsettings->back_intensity);
+    int uni_AmbientLight = glGetUniformLocation(lightshaderProgram, "AmbientLight");
+    glUniform1f(uni_AmbientLight, localLightsettings->back_intensity);
 
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "useSun"),
-                  localLightsettings->sunLight ? 1 : 0);
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "useLamp"),
-                  localLightsettings->lamp ? 1 : 0);
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "useSpotlight"),
-                  localLightsettings->spotlight ? 1 : 0);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useSun"),
+                localLightsettings->sunLight ? 1 : 0);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useLamp"),
+                localLightsettings->lamp ? 1 : 0);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useSpotlight"),
+                localLightsettings->spotlight ? 1 : 0);
 
-      glUniform3fv(glGetUniformLocation(lightshaderProgram, "viewPos"), 1,
-                   glm::value_ptr(cameraPos));
-      glUniform1f(glGetUniformLocation(lightshaderProgram, "diffuseStrength"),
-                  localLightsettings->diffuse_intensity);
-      glUniform1f(glGetUniformLocation(lightshaderProgram, "specularStrength"),
-                  localLightsettings->specular_intensity);
-      glUniform1f(glGetUniformLocation(lightshaderProgram, "shininess"),
-                  localLightsettings->shininess);
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "viewPos"), 1,
+                 glm::value_ptr(activeCamera));
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "diffuseStrength"),
+                localLightsettings->diffuse_intensity);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "specularStrength"),
+                localLightsettings->specular_intensity);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "shininess"),
+                localLightsettings->shininess);
 
-      // Слот 0: Солнце (2D)
-      glActiveTexture(GL_TEXTURE0);
-      glBindTexture(GL_TEXTURE_2D, depthMap[0]);
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSun"), 0);
-      glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "dirLight.lightSpaceMatrix"), 1,
-                         GL_FALSE, glm::value_ptr(lightSpaceMatrix[0]));
+    // Слот 0: Солнце (2D)
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, depthMap[0]);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSun"), 0);
+    glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "dirLight.lightSpaceMatrix"), 1,
+                        GL_FALSE, glm::value_ptr(lightSpaceMatrix[0]));
 
-      // Слот 1: Лампа (Cubemap)
-      glActiveTexture(GL_TEXTURE1);
-      glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapLamp"), 1);
-      glUniform1f(glGetUniformLocation(lightshaderProgram, "pointShadowFarPlane"),
-                  pointShadowFarPlane);
+    // Слот 1: Лампа (Cubemap)
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapLamp"), 1);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "pointShadowFarPlane"),
+                pointShadowFarPlane);
 
-      // Слот 2: Прожектор (2D)
-      glActiveTexture(GL_TEXTURE2);
-      glBindTexture(GL_TEXTURE_2D, depthMap[2]);
-      glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSpot"), 2);
-      glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "spotLight.lightSpaceMatrix"), 1,
-                         GL_FALSE, glm::value_ptr(lightSpaceMatrix[2]));
-      glActiveTexture(GL_TEXTURE0);
+    // Слот 2: Прожектор (2D)
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, depthMap[2]);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSpot"), 2);
+    glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "spotLight.lightSpaceMatrix"), 1,
+                        GL_FALSE, glm::value_ptr(lightSpaceMatrix[2]));
+    glActiveTexture(GL_TEXTURE0);
 
-      // --- ДАННЫЕ ДЛЯ СОЛНЦА ---
-      if (localLightsettings->sunLight) {
-        float yawRad = glm::radians(localLightsettings->sun_yaw);
-        float pitchRad = glm::radians(localLightsettings->sun_pitch);
-        glm::vec3 sunDir(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad));
+    // --- ДАННЫЕ ДЛЯ СОЛНЦА ---
+    if (localLightsettings->sunLight) {
+    float yawRad = glm::radians(localLightsettings->sun_yaw);
+    float pitchRad = glm::radians(localLightsettings->sun_pitch);
+    glm::vec3 sunDir(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad));
 
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.direction"), 1,
-                     glm::value_ptr(sunDir));
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.color"), 1,
-                     glm::value_ptr(localLightsettings->sun_color));
-      }
-
-      // --- ДАННЫЕ ДЛЯ ЛАМПОЧКИ (КУБИКА) ---
-      if (localLightsettings->lamp) {
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.position"), 1,
-                     glm::value_ptr(localLightsettings->point_light_pos));
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.color"), 1,
-                     glm::value_ptr(localLightsettings->lamp_color));
-      }
-
-      // --- ДАННЫЕ ДЛЯ ПРОЖЕКТОРА (ФОНАРИКА) ---
-      if (localLightsettings->spotlight) {
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.position"), 1,
-                     glm::value_ptr(cameraPos));
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.direction"), 1,
-                     glm::value_ptr(cameraFront));
-        glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.color"), 1,
-                     glm::value_ptr(localLightsettings->spot_color));
-
-        // Передаём косинусы углов (в шейдере сравнение идёт через скалярное произведение dot)
-        glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.cutOff"),
-                    glm::cos(glm::radians(localLightsettings->spot_cutoff)));
-        glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.outerCutOff"),
-                    glm::cos(glm::radians(localLightsettings->spot_outer_cutoff)));
-      }
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.direction"), 1,
+                    glm::value_ptr(sunDir));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.color"), 1,
+                    glm::value_ptr(localLightsettings->sun_color));
     }
-    else
-    {
-      int uni_AmbientLight = glGetUniformLocation(basicshaderProgram, "AmbientLight");
-      glUniform1f(uni_AmbientLight, 1.0f);
+
+    // --- ДАННЫЕ ДЛЯ ЛАМПОЧКИ (КУБИКА) ---
+    if (localLightsettings->lamp) {
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.position"), 1,
+                    glm::value_ptr(localLightsettings->point_light_pos));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.color"), 1,
+                    glm::value_ptr(localLightsettings->lamp_color));
+    }
+
+    // --- ДАННЫЕ ДЛЯ ПРОЖЕКТОРА (ФОНАРИКА) ---
+    if (localLightsettings->spotlight) {
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.position"), 1,
+                   glm::value_ptr(activeCamera));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.direction"), 1,
+                    glm::value_ptr(cameraFront));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.color"), 1,
+                    glm::value_ptr(localLightsettings->spot_color));
+
+    // Передаём косинусы углов (в шейдере сравнение идёт через скалярное произведение dot)
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.cutOff"),
+                glm::cos(glm::radians(localLightsettings->spot_cutoff)));
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.outerCutOff"),
+                glm::cos(glm::radians(localLightsettings->spot_outer_cutoff)));
     }
 
 }

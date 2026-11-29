@@ -5,6 +5,7 @@
 #include "visual_integrator/mathcore/parser.h"
 #include "visual_integrator/mathcore/areaParser.h"
 #include "visual_integrator/rendering/meshbounds.h"
+#include "visual_integrator/mathcore/meshParameters.h"
 #include<limits>
 #include <algorithm>
 
@@ -28,8 +29,10 @@ public:
 
 	//чтобы в режиме просмотра нельзя было оказаться внутри фигуры
 	const MeshBounds& GetBounds() const { return bounds; }
+	void SetMeshParams(MeshParameters* meshParams);
 
 private:
+	MeshParameters* localMeshParams = nullptr;
 	ParserFunc surfaceParser;
     AreaParser areaParser;
 
@@ -40,7 +43,6 @@ private:
 	double x_min = -5, x_max = 5;
 	double y_min = -5, y_max = 5;
     double stepX = 0, stepY = 0;
-	int countCells = 80;
     void GetCoordSteps();
 	Point2D GetNodeCoord(int i, int j) const;
 

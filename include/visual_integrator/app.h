@@ -6,6 +6,7 @@
 #include "visual_integrator/platform/window.h"
 #include "visual_integrator/rendering/renderer.h"
 #include "visual_integrator/mathcore/meshBuilder.h"
+#include "visual_integrator/mathcore/meshParameters.h"
 
 
 namespace visual_integrator {

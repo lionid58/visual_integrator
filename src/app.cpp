@@ -7,16 +7,19 @@ int run()
     bool frameChange = true;
     bool prev_lightgame = false;
     LightSettings globalLightsettings;
+    MeshParameters globalMeshPrameters;
 
 	Window window;
 	Renderer renderer;
     renderer.SetLightData(&globalLightsettings);
     Menu menu;
     menu.lightmenu.SetLightData(&globalLightsettings);
+    menu.SetMeshParams(&globalMeshPrameters);
     MeshBuilder meshbuilder;
 
 	//glViewport(0, 0, framebuffer_width, framebuffer_height);
     renderer.SetVideoData();
+    meshbuilder.SetMeshParams(&globalMeshPrameters);
 	while (!window.should_close()) 
 	{
 		// Start the Dear ImGui frame

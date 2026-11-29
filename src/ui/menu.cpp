@@ -36,12 +36,13 @@ void Menu::Show() {
                                       ImVec2(-1.0f, 120.0f));
 
             //--------------VOXEL GRID--------------------
-            ImGui::SeparatorText("VOXEL GRID");
-            ImGui::SetNextItemWidth(-1.0);
-            ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
+            ImGui::SeparatorText("GRID");
+            ImGui::SliderInt("Count of mesh node", &(localMeshParams->CountNodes), 8, 256);
+            ImGui::SliderFloat2("X section", localMeshParams->x_section, -5.0, 5.0f, NULL, 0);
+            ImGui::SliderFloat2("Y section", localMeshParams->y_section, -5.0, 5.0f, NULL, 0);
 
             //--------------ANIMATION PARAMS--------------
-            ImGui::SeparatorText("ANIMATION PARAMETERS");
+            ImGui::SeparatorText("Name It later");
             ImGui::SetNextItemWidth(-1.0);
             ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
             
@@ -83,5 +84,7 @@ void Menu::HelpMarker(const char* desc)
     ImGui::EndTooltip();
   }
 }
+
+void Menu::SetMeshParams(MeshParameters* meshParams) { localMeshParams = meshParams; }
 
 }  // namespace visual_integrator

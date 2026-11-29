@@ -13,14 +13,16 @@ int MeshBuilder::SetArea(const std::string& rawText) {
 }
 void MeshBuilder::GetCoordSteps() 
 {
-  stepX = (x_max - x_min) / countCells;
-  stepY = (y_max - y_min) / countCells;
+  x_min = localMeshParams->x_section[0], x_max = localMeshParams->x_section[1];
+  y_min = localMeshParams->y_section[0], y_max = localMeshParams->y_section[1];
+  stepX = (x_max - x_min) / localMeshParams->CountNodes;
+  stepY = (y_max - y_min) / localMeshParams->CountNodes;
 }
 
 void MeshBuilder::InitMesh()
 {
   surfacePoints.clear();
-  int nodesCount = countCells + 1;
+  int nodesCount = localMeshParams->CountNodes + 1;
   mesh.assign(nodesCount, std::vector<int>(nodesCount, -1));
 
   int nextVertexId = 0;
@@ -52,9 +54,9 @@ void MeshBuilder::TriangulateSurface()
   */
   unsigned int poly[6];
 
-  for (int i = 0; i < countCells; i++) 
+  for (int i = 0; i < localMeshParams->CountNodes; i++) 
   {
-    for (int j = 0; j < countCells; j++) 
+    for (int j = 0; j < localMeshParams->CountNodes; j++) 
     {
       int id[4] = {mesh[i][j], mesh[i + 1][j], mesh[i + 1][j + 1], mesh[i][j + 1]};
       // весь квадрат вне области
@@ -75,8 +77,8 @@ void MeshBuilder::TriangulateSurface()
         int next = (k + 1) % 4;
 
         bool isGridBorder = (k == 0 && j == 0) ||
-                            (k == 1 && i == countCells - 1) ||
-                            (k == 2 && j == countCells - 1) ||
+                            (k == 1 && i == localMeshParams->CountNodes - 1) ||
+                            (k == 2 && j == localMeshParams->CountNodes - 1) ||
                             (k == 3 && i == 0);
 
         // если угол нутри добавим его
@@ -271,5 +273,7 @@ void MeshBuilder::PackVertices() {
   bounds.center = (minPt + maxPt) * 0.5f;
   bounds.radius = glm::length(maxPt - bounds.center);
 }
+
+void MeshBuilder::SetMeshParams(MeshParameters* meshParams){ localMeshParams = meshParams; }
 
 }  // namespace visual_integrator
