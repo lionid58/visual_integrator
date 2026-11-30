@@ -56,9 +56,13 @@ Renderer::Renderer() {
   glEnableVertexAttribArray(1);
 
   InitAxes();
+
   InitLightSource();
   InitShadowMap();
   InitPointShadowMap();
+
+  InitProjAxes();
+  InitProjXY();
 }
 
 void Renderer::InitAxes() {
@@ -196,13 +200,84 @@ float LSVertices[] = {
   // color
   glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
   glEnableVertexAttribArray(1);}
+void Renderer::InitProjAxes() {
+  float projaxesVertices[] = {
+     // Горизонтальная ось (-1..1)
+    -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     // Стрелка горизонтальной оси (вправо)
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.91f, 0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.91f,-0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (влево)
+     -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     -0.91f, 0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     -0.91f,-0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+
+     // Вертикальная ось (-1..1)
+     0.0f, -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (вверх)
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.07f, 0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+    -0.07f, 0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (вниз)
+     0.0f,  -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.07f, -0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     0.0f,  -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+    -0.07f, -0.91f, 0.0f, 0.75f, 0.75f, 0.75f
+};
+
+  glGenVertexArrays(1, &projAxes_VAO);
+  glBindVertexArray(projAxes_VAO);
+
+  // glGenBuffers — generate buffer object names
+  glGenBuffers(1, &projAxes_VBO);
+  glBindBuffer(GL_ARRAY_BUFFER, projAxes_VBO);
+  // эти строки передают данные на видеокарту
+  // это вершины в локальных координатах
+  glBufferData(GL_ARRAY_BUFFER, sizeof(projaxesVertices), projaxesVertices, GL_STATIC_DRAW);
+
+  // далее мы обьясняем видеокарте что значат переданные файлы:
+  // ---первые три числа это КООРДИНАТЫ В ПРОСТРАНСТВЧЕ
+  // ---оставшиеся это цвет
+  // position
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+  glEnableVertexAttribArray(0);
+  // color
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+  glEnableVertexAttribArray(1);
+}
+void Renderer::InitProjXY()
+{
+    glGenVertexArrays(1, &projXY_VAO);
+    glBindVertexArray(projXY_VAO);
+
+    glGenBuffers(1, &projXY_VBO);
+    glBindBuffer(GL_ARRAY_BUFFER, projXY_VBO);
+
+    // Position
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    // color
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+}
 
 void Renderer::render_frame() const {
   
   RenderShadowPass();
   
   // тут мы назначаем окно 
-  glViewport(0, 0, screenWidth, screenHeight);
+  int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
+  glViewport(spaceForProj * menuWinWidth, 0,
+             screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth,
+             screenHeight);
   // я очень захотел сиреневое окно, оно крутое
   float intensity = 1.0;
   if (localLightsettings->lightgame)
@@ -247,6 +322,7 @@ void Renderer::render_frame() const {
     glUniform1f(basic_Ambient, 1.0f);
     // рисуем
     RenderAxes();
+    RenderProjection();
   } 
   else
   {
@@ -272,9 +348,12 @@ void Renderer::render_frame() const {
   }
 }
 
-void Renderer::SetSize(int framebuffer_width, int framebuffer_height) {
+void Renderer::SetSize(int framebuffer_width, int framebuffer_height, int menuSize) {
   screenWidth = framebuffer_width;
   screenHeight = framebuffer_height;
+  menuWinWidth = menuSize;
+
+  projWinWidth = framebuffer_width / 5;
 }
 void Renderer::SetLightData(LightSettings* light) { localLightsettings = light; };
 void Renderer::SetVideoData() {
@@ -378,8 +457,15 @@ unsigned int Renderer::BuildShader(const char* vertexPath, const char* fragmentP
 }
 
 void Renderer::BuildViewMatrixs(){
+
+    int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
+  int screemWindth_tmp =
+      std::max(1, screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth);
     glm::mat4 mainProj = 
-        glm::perspective(glm::radians(60.0f), (float)screenWidth / screenHeight, 0.1f, 100.0f);
+        glm::perspective(
+        glm::radians(60.0f), (float)(screemWindth_tmp) / screenHeight,
+        0.1f,
+      100.0f);
     if (localLightsettings->lightgame)
     {
       activeCamera = cameraPos;
@@ -531,8 +617,8 @@ void Renderer::SetDefoultPos() {
 void Renderer::FitCameraToBounds(const MeshBounds& bounds) {
   float safeRadius = std::max(bounds.radius, 0.5f);
 
-  float aspect = (screenHeight > 0)
-                     ? static_cast<float>(screenWidth) / static_cast<float>(screenHeight)
+  float aspect = (screenHeight > 0) ? static_cast<float>(screenWidth - projWinWidth - menuWinWidth) /
+                                          static_cast<float>(screenHeight)
                      : 1.0f;
   float halfFovV = glm::radians(fovDegrees) * 0.5f;
   float halfFovH = std::atan(std::tan(halfFovV) * aspect);
@@ -550,11 +636,130 @@ void Renderer::FitCameraToBounds(const MeshBounds& bounds) {
   zNear = std::max(0.05f, safeRadius * 0.02f);
   zFar = std::max(100.0f, fitDist + safeRadius * 4.0f);
   zoomStep = safeRadius * 0.15f;
+  UpdateProjFrames(bounds);
 }
 
 void Renderer::ZoomObject(float delta_z) {
   distance += zoomStep * delta_z;
   if (distance < minDistance) distance = minDistance;
+}
+
+void Renderer::UpdateProjFrames(const MeshBounds& bounds) {
+  auto makeFrame = [](float uMin, float uMax, float vMin, float vMax, bool keepAspect) {
+    float uCenter = (uMin + uMax) * 0.5f;
+    float vCenter = (vMin + vMax) * 0.5f;
+
+    // Защита от плоских/вырожденных проекций + отступ 20% от краёв слота
+    float halfU = std::max((uMax - uMin) * 0.5f, 0.5f) * 1.2f;
+    float halfV = std::max((vMax - vMin) * 0.5f, 0.5f) * 1.2f;
+
+    if (keepAspect) {
+      float half = std::max(halfU, halfV);
+      halfU = half;
+      halfV = half;
+    }
+
+    float left = uCenter - halfU;
+    float right = uCenter + halfU;
+    float bottom = vCenter - halfV;
+    float top = vCenter + halfV;
+
+    Proj2DFrame frame;
+    frame.ortho = glm::ortho(left, right, bottom, top, -1.0f, 1.0f);
+
+    // Где в координатах [-1, 1] оказывается математический ноль (0, 0)
+    float rawNdcX = -(left + right) / (right - left);
+    float rawNdcY = -(bottom + top) / (top - bottom);
+
+    // Если ноль за пределами кадра — прижимаем ось к краю слота
+    frame.axisNdcX = std::clamp(rawNdcX, -0.85f, 0.85f);
+    frame.axisNdcY = std::clamp(rawNdcY, -0.85f, 0.85f);
+    return frame;
+  };
+
+  // i = 2 (верхний):  плоскость XY — держим масштаб 1:1, чтобы круг не стал овалом
+  projFrames[2] =
+      makeFrame(bounds.mathMin.x, bounds.mathMax.x, bounds.mathMin.y, bounds.mathMax.y, true);
+  // i = 1 (средний):  плоскость XZ — независимый масштаб по Z
+  projFrames[1] =
+      makeFrame(bounds.mathMin.x, bounds.mathMax.x, bounds.mathMin.z, bounds.mathMax.z, false);
+  // i = 0 (нижний):   плоскость YZ — независимый масштаб по Z
+  projFrames[0] =
+      makeFrame(bounds.mathMin.y, bounds.mathMax.y, bounds.mathMin.z, bounds.mathMax.z, false);
+}
+
+void Renderer::RenderProjection() const {
+  // 10 пикселей отступ между квадратами
+  int padding = 10;
+  int slotHeight = screenHeight / 3;
+  int projSlotSize =std::max(std::min(projWinWidth, slotHeight) - 2 * padding, 1);
+  // центрируем оси проекций
+  int paddingCentering = (projWinWidth - projSlotSize) / 2;
+  int paddingBotton = 5;
+  int basic_MVP = glGetUniformLocation(basicshaderProgram, "MVP");
+
+  glDisable(GL_DEPTH_TEST);
+  glEnable(GL_SCISSOR_TEST);
+  
+  // общий фон панели проекций
+  glScissor(screenWidth - projWinWidth, 0, projWinWidth, screenHeight);
+  float intensity = 0.6;
+  glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0, intensity * 53.0f / 255, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+
+  for (int i = 0; i < 3; i++)
+  {
+    int slotStartX = screenWidth - projWinWidth + paddingCentering;
+    int slotStartY = i * slotHeight + paddingBotton;
+    glScissor(slotStartX, slotStartY, projSlotSize, projSlotSize);
+    glViewport(slotStartX, slotStartY, projSlotSize, projSlotSize);
+
+    intensity = 0.2;
+    glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0, intensity * 53.0f / 255, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // =========== ОСИ ==============
+    glBindVertexArray(projAxes_VAO);
+    glLineWidth(1.5f);
+
+    // Горизонтальная ось (вершины 0..9), сдвинутая по вертикали в axisNdcY
+    glm::mat4 hAxisMat =
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, projFrames[i].axisNdcY, 0.0f)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.9f, 0.9f, 1.0f));
+    glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(hAxisMat));
+    if (projFrames[i].axisNdcX > 0.80f)
+    {
+      glDrawArrays(GL_LINES, 0, 2);
+      glDrawArrays(GL_LINES, 6, 4); 
+    }
+    else
+    {
+      glDrawArrays(GL_LINES, 0, 6);
+    }
+    // Вертикальная ось (вершины 10..19), сдвинутая по горизонтали в axisNdcX
+    glm::mat4 vAxisMat =
+        glm::translate(glm::mat4(1.0f), glm::vec3(projFrames[i].axisNdcX, 0.0f, 0.0f)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.9f, 0.9f, 1.0f));
+    glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(vAxisMat));
+    if (projFrames[i].axisNdcY > 0.80f) {
+      glDrawArrays(GL_LINES, 10, 2);
+      glDrawArrays(GL_LINES, 16, 4);
+    } else {
+      glDrawArrays(GL_LINES, 10, 6);
+    }
+
+    // ============== Проекции ====================
+    // Так как мы идём по окна снизу вверх, то проекция XY имеет i = 2
+    if (i == 2 && projXYVertexCount > 0)
+    {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[2].ortho));
+      glBindVertexArray(projXY_VAO);
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, 0, projXYVertexCount);
+    }
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glEnable(GL_DEPTH_TEST);
 }
 
 void Renderer::RenderAxes() const{
@@ -563,7 +768,7 @@ void Renderer::RenderAxes() const{
     // отступ слева
     const int paddingleft = 15;
 
-    glViewport(screenWidth - axesSize - paddingleft, 
+    glViewport(screenWidth - axesSize - paddingleft - projWinWidth, 
         screenHeight - axesSize - paddingleft,
         axesSize, axesSize);
 
@@ -785,6 +990,21 @@ void Renderer::UpdateMesh(const std::vector<float>& vertices,
   vertexCount = static_cast<GLsizei>(indices.size());
 }
 
+void Renderer::UpdateProjXY(const std::vector<float>& vertices)
+{
+  if (vertices.empty()) {
+    projXYVertexCount = 0;
+    return;
+  }
+
+  glBindVertexArray(projXY_VAO);
+  glBindBuffer(GL_ARRAY_BUFFER, projXY_VBO);
+  glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+  glBindVertexArray(0);
+
+  projXYVertexCount = static_cast<int>(vertices.size() / 6);
+}
+
 Renderer::~Renderer()
 {
   glDeleteVertexArrays(1, &VAO);
@@ -807,6 +1027,13 @@ Renderer::~Renderer()
   glDeleteFramebuffers(1, &pointDepthFBO);
   glDeleteTextures(1, &depthCubemap);
   glDeleteProgram(pointShadowShaderProgram);
+
+  // 2Д проекции
+  glDeleteVertexArrays(1, &projAxes_VAO);
+  glDeleteBuffers(1, &projAxes_VBO);
+
+  glDeleteVertexArrays(1, &projXY_VAO);
+  glDeleteBuffers(1, &projXY_VBO);
 }
 
 }  // namespace visual_integrator

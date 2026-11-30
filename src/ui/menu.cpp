@@ -10,8 +10,9 @@ void Menu::Show() {
  	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	// Set menu window on the loeft side
 	// and set constant wight
+    menuWinSize = settingmenu.GetNewMight();
     ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(ImVec2(settingmenu.GetNewMight(), viewport->WorkSize.y));
+    ImGui::SetNextWindowSize(ImVec2(menuWinSize, viewport->WorkSize.y));
 
     ImGui::Begin("Menu");
     ImGui::PushFont(NULL, settingmenu.costom_fontSize);

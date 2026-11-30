@@ -238,8 +238,9 @@ void MeshBuilder::Build()
 
 void MeshBuilder::PackVertices() {
   renderVertices.clear();
+  projXYVertices.clear();
   if (surfacePoints.empty()) {
-    bounds = {glm::vec3(0.0f), 1.0f};
+    bounds = MeshBounds{};
     return;
   }
 
@@ -247,8 +248,22 @@ void MeshBuilder::PackVertices() {
 
   glm::vec3 minPt(std::numeric_limits<float>::max());
   glm::vec3 maxPt(std::numeric_limits<float>::lowest());
+  glm::vec3 mathMinPt(std::numeric_limits<float>::max());
+  glm::vec3 mathMaxPt(std::numeric_limits<float>::lowest());
 
   for (const auto& pt : surfacePoints) {
+    float mx = static_cast<float>(pt.x);
+    float my = static_cast<float>(pt.y);
+    float mz = static_cast<float>(pt.z);
+
+    mathMinPt.x = std::min(mathMinPt.x, mx);
+    mathMinPt.y = std::min(mathMinPt.y, my);
+    mathMinPt.z = std::min(mathMinPt.z, mz);
+
+    mathMaxPt.x = std::max(mathMaxPt.x, mx);
+    mathMaxPt.y = std::max(mathMaxPt.y, my);
+    mathMaxPt.z = std::max(mathMaxPt.z, mz);
+
     float gx = static_cast<float>(pt.x);
     float gy = static_cast<float>(pt.z);
     float gz = static_cast<float>(-pt.y);
@@ -268,10 +283,32 @@ void MeshBuilder::PackVertices() {
     renderVertices.push_back(r);
     renderVertices.push_back(g);
     renderVertices.push_back(b);
+    bounds.mathMin = mathMinPt;
+    bounds.mathMax = mathMaxPt;
   }
 
   bounds.center = (minPt + maxPt) * 0.5f;
   bounds.radius = glm::length(maxPt - bounds.center);
+
+  projXYVertices.reserve(borderEdges.size() * 12);
+  for (const auto& [topA, topB] : borderEdges) 
+  {
+    const Point3D& pA = surfacePoints[topA];
+    const Point3D& pB = surfacePoints[topB];
+    projXYVertices.push_back(static_cast<float>(pA.x));
+    projXYVertices.push_back(static_cast<float>(pA.y));
+    projXYVertices.push_back(0.0f);
+    projXYVertices.push_back(r);
+    projXYVertices.push_back(g);
+    projXYVertices.push_back(b);
+
+    projXYVertices.push_back(static_cast<float>(pB.x));
+    projXYVertices.push_back(static_cast<float>(pB.y));
+    projXYVertices.push_back(0.0f);
+    projXYVertices.push_back(r);
+    projXYVertices.push_back(g);
+    projXYVertices.push_back(b);
+  }
 }
 
 void MeshBuilder::SetMeshParams(MeshParameters* meshParams){ localMeshParams = meshParams; }

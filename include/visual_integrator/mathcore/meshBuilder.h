@@ -17,6 +17,7 @@ public:
 	MeshBuilder()  = default;
 	~MeshBuilder() = default;
 
+	void SetMeshParams(MeshParameters* meshParams);
 	int SetSurface(const std::string& strFunc);
 	int SetArea(const std::string& strFunc);
 
@@ -29,7 +30,8 @@ public:
 
 	//чтобы в режиме просмотра нельзя было оказаться внутри фигуры
 	const MeshBounds& GetBounds() const { return bounds; }
-	void SetMeshParams(MeshParameters* meshParams);
+
+	const std::vector<float>& GetProjXYVertices() const { return projXYVertices; }
 
 private:
 	MeshParameters* localMeshParams = nullptr;
@@ -64,6 +66,9 @@ private:
 	Point3D dichotomy(Point2D inside, Point2D outside);
 	void PackVertices();
 	MeshBounds bounds;
+
+	// 2D проекции
+    std::vector<float> projXYVertices;
 };
 
 }  // namespace visual_integrator

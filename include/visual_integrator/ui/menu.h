@@ -20,6 +20,8 @@ public:
 
   bool changed = false;
 
+  int menuWinSize;
+
   Menu() = default;
   ~Menu() = default;
   void SetMeshParams(MeshParameters* meshParams);

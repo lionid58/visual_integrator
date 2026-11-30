@@ -4,6 +4,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include "visual_integrator/ui/LightSettings.h"
 #include "visual_integrator/rendering/meshbounds.h"
+#include "visual_integrator/rendering/proj2DFrame.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,7 +17,7 @@ class Renderer {
 	~Renderer();
 
 	void render_frame() const;
-	void SetSize(int framebuffer_width, int framebuffer_height);
+	void SetSize(int framebuffer_width, int framebuffer_height, int menuSize);
 	void SetDefoultPos();
     // вот так мы связываем меню и рендер
 	void SetLightData(LightSettings* light);
@@ -34,6 +35,9 @@ class Renderer {
     void MoveCamera(float forward, float right, float up, float dt);
     void RotateCamera(float deltaX, float deltaY);
 	void FitCameraToBounds(const MeshBounds& bounds);
+
+    // проекции 2Д
+    void UpdateProjXY(const std::vector<float>& vertices);
 
   private:
     LightSettings* localLightsettings = nullptr;
@@ -99,7 +103,21 @@ class Renderer {
     float pointShadowFarPlane = 25.0f;
 
     void InitPointShadowMap();
+    // рисование проекций
+    int menuWinWidth;
+    int projWinWidth;
+    void RenderProjection() const;
+    
+    Proj2DFrame projFrames[3];
+    void UpdateProjFrames(const MeshBounds& bounds);
 
+    unsigned int projAxes_VAO, projAxes_VBO;
+    void InitProjAxes();
+
+    // XY
+    unsigned int projXY_VAO = 0, projXY_VBO = 0;
+    int projXYVertexCount = 0;
+    void InitProjXY();
 };
 
 }  // namespace visual_integrator

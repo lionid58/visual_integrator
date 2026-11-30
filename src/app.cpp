@@ -91,7 +91,7 @@ int run()
         ImGui::Render();
 
         const auto [width, height] = window.framebuffer_size();
-        renderer.SetSize(width, height);
+        renderer.SetSize(width, height, menu.menuWinSize);
 
         if (frameChange || menu.changed )
         {
@@ -111,10 +111,11 @@ int run()
           meshbuilder.Build();
 
           renderer.UpdateMesh(meshbuilder.GetVertices(), meshbuilder.GetIndices());
+          renderer.UpdateProjXY(meshbuilder.GetProjXYVertices());
           renderer.FitCameraToBounds(meshbuilder.GetBounds());
 
           frameChange = true;
-          menu.startCalc = false;
+          menu.startCalc = false; 
 		}
 
 		window.swap_buffers();
