@@ -10,10 +10,14 @@ void Menu::Show() {
  	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	// Set menu window on the loeft side
 	// and set constant wight
+    menuWinSize = settingmenu.GetNewMight();
     ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(ImVec2(300, viewport->WorkSize.y));
+    ImGui::SetNextWindowSize(ImVec2(menuWinSize, viewport->WorkSize.y));
 
     ImGui::Begin("Menu");
+    ImGui::PushFont(NULL, settingmenu.costom_fontSize);
+    // чтобы флаг не оставался вечно равным true припереключении со вкладки light game:
+    changed = false; 
 
     if (ImGui::BeginTabBar("MainTabBar"))
     {
@@ -22,24 +26,24 @@ void Menu::Show() {
             //--------------FUNCTION AND AREA-------------
             ImGui::SeparatorText("FUNCTION AND AREA");
             // field for entering a function:
-            ImGui::Text("Function f(x, y):");
+            ImGui::Text("Function f(x, y) = z");
             // make text field use all width of menu
             ImGui::SetNextItemWidth(-1.0f);
             // ##_name that way we don't make label on the left side
             ImGui::InputText("##func_input", strFunc, IM_COUNTOF(strFunc));
 
-            ImGui::Text("Ranges:");
-            ImGui::InputFloat2("(x)", xRange);
-            ImGui::InputFloat2("(y)", yRange);
-            ImGui::InputFloat2("(z)", zRange);
+            ImGui::Text("Area:");
+            ImGui::InputTextMultiline("##label", strArea, IM_COUNTOF(strArea),
+                                      ImVec2(-1.0f, 120.0f));
 
             //--------------VOXEL GRID--------------------
-            ImGui::SeparatorText("VOXEL GRID");
-            ImGui::SetNextItemWidth(-1.0);
-            ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
+            ImGui::SeparatorText("GRID");
+            ImGui::SliderInt("Count of mesh node", &(localMeshParams->CountNodes), 8, 256);
+            ImGui::SliderFloat2("X section", localMeshParams->x_section, -5.0, 5.0f, NULL, 0);
+            ImGui::SliderFloat2("Y section", localMeshParams->y_section, -5.0, 5.0f, NULL, 0);
 
             //--------------ANIMATION PARAMS--------------
-            ImGui::SeparatorText("ANIMATION PARAMETERS");
+            ImGui::SeparatorText("Name It later");
             ImGui::SetNextItemWidth(-1.0);
             ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
             
@@ -56,12 +60,17 @@ void Menu::Show() {
         }
         if (ImGui::BeginTabItem("Light game"))
         {
-              lightmenu.LightShow();
-
-              ImGui::EndTabItem();
+          changed = lightmenu.LightShow();
+          ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Settings"))
+        {
+          settingmenu.SettingShow();
+          ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
     }
+    ImGui::PopFont();
     ImGui::End();
 }
 
@@ -76,5 +85,7 @@ void Menu::HelpMarker(const char* desc)
     ImGui::EndTooltip();
   }
 }
+
+void Menu::SetMeshParams(MeshParameters* meshParams) { localMeshParams = meshParams; }
 
 }  // namespace visual_integrator

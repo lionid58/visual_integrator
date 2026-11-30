@@ -16,6 +16,12 @@ Renderer::Renderer() {
   if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
     throw std::runtime_error("Failed to load OpenGL");
   }
+  // Шейдеров несколько, так что собиаем их в конструкторе
+  basicshaderProgram = BuildShader("shaders/shader.vert", "shaders/shader.frag");
+  lightshaderProgram = BuildShader("shaders/lightshader.vert", "shaders/lightshader.frag");
+  shadowShaderProgram = BuildShader("shaders/shadow.vert", "shaders/shadow.frag");
+  pointShadowShaderProgram = BuildShader("shaders/point_shadow.vert", "shaders/point_shadow.frag");
+
   // эта строка отвечает за обработку глубины
   glEnable(GL_DEPTH_TEST);
   // обработка мыши находиться в window.cpp
@@ -50,6 +56,13 @@ Renderer::Renderer() {
   glEnableVertexAttribArray(1);
 
   InitAxes();
+
+  InitLightSource();
+  InitShadowMap();
+  InitPointShadowMap();
+
+  InitProjAxes();
+  InitProjXY();
 }
 
 void Renderer::InitAxes() {
@@ -115,48 +128,232 @@ void Renderer::InitAxes() {
   glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
   glEnableVertexAttribArray(1);
 }
+void Renderer::InitLightSource() 
+{
+  float y = 0, z = 0, x = 0;
+float LSVertices[] = {
+    // Лицевая грань (z = 0.1f)
+    x - 0.1f, y - 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y - 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y + 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y + 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y + 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y - 0.1f,   z + 0.1f,  1.0f, 1.0f, 1.0f,
+
+    // Задняя грань (z = -0.1f)
+    x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x + 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+
+    // Левая грань (x = -0.1f)
+    x - 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y - 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+    x - 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+
+    // Правая грань (x = 0.1f)
+     x + 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+
+    // Нижняя грань (y = -0.1f)
+     x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y - 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x - 0.1f, y - 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x - 0.1f, y - 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+
+    // Верхняя грань (y = 0.1f)
+     x - 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x + 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x - 0.1f, y + 0.1f, z + 0.1f,  1.0f, 1.0f, 1.0f,
+     x - 0.1f, y + 0.1f, z - 0.1f,  1.0f, 1.0f, 1.0f
+  };
+
+  glGenVertexArrays(1, &lightSourse_VAO);
+  glBindVertexArray(lightSourse_VAO);
+
+  // glGenBuffers — generate buffer object names
+  glGenBuffers(1, &lightSourse_VBO);
+  glBindBuffer(GL_ARRAY_BUFFER, lightSourse_VBO);
+  // эти строки передают данные на видеокарту
+  // это вершины в локальных координатах
+  glBufferData(GL_ARRAY_BUFFER, sizeof(LSVertices), LSVertices, GL_STATIC_DRAW);
+
+  // далее мы обьясняем видеокарте что значат переданные файлы:
+  // ---первые три числа это КООРДИНАТЫ В ПРОСТРАНСТВЧЕ
+  // ---оставшиеся это цвет
+  // position
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+  glEnableVertexAttribArray(0);
+  // color
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+  glEnableVertexAttribArray(1);}
+void Renderer::InitProjAxes() {
+  float projaxesVertices[] = {
+     // Горизонтальная ось (-1..1)
+    -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     // Стрелка горизонтальной оси (вправо)
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.91f, 0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.91f,-0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (влево)
+     -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     -0.91f, 0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+     -1.0f,  0.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     -0.91f,-0.07f, 0.0f, 0.75f, 0.75f, 0.75f,
+
+     // Вертикальная ось (-1..1)
+     0.0f, -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (вверх)
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.07f, 0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     0.0f,  1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+    -0.07f, 0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     // Стрелка вертикальной оси (вниз)
+     0.0f,  -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+     0.07f, -0.91f, 0.0f, 0.75f, 0.75f, 0.75f,
+     0.0f,  -1.0f, 0.0f,  0.75f, 0.75f, 0.75f,
+    -0.07f, -0.91f, 0.0f, 0.75f, 0.75f, 0.75f
+};
+
+  glGenVertexArrays(1, &projAxes_VAO);
+  glBindVertexArray(projAxes_VAO);
+
+  // glGenBuffers — generate buffer object names
+  glGenBuffers(1, &projAxes_VBO);
+  glBindBuffer(GL_ARRAY_BUFFER, projAxes_VBO);
+  // эти строки передают данные на видеокарту
+  // это вершины в локальных координатах
+  glBufferData(GL_ARRAY_BUFFER, sizeof(projaxesVertices), projaxesVertices, GL_STATIC_DRAW);
+
+  // далее мы обьясняем видеокарте что значат переданные файлы:
+  // ---первые три числа это КООРДИНАТЫ В ПРОСТРАНСТВЧЕ
+  // ---оставшиеся это цвет
+  // position
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+  glEnableVertexAttribArray(0);
+  // color
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+  glEnableVertexAttribArray(1);
+}
+void Renderer::InitProjXY()
+{
+    glGenVertexArrays(1, &projXY_VAO);
+    glBindVertexArray(projXY_VAO);
+
+    glGenBuffers(1, &projXY_VBO);
+    glBindBuffer(GL_ARRAY_BUFFER, projXY_VBO);
+
+    // Position
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    // color
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+}
 
 void Renderer::render_frame() const {
+  
+  RenderShadowPass();
+  
   // тут мы назначаем окно 
-  glViewport(0, 0, screenWidth, screenHeight);
+  int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
+  glViewport(spaceForProj * menuWinWidth, 0,
+             screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth,
+             screenHeight);
   // я очень захотел сиреневое окно, оно крутое
-  glClearColor(42.0f / 255.0, 42.0f / 255.0, 53.0f / 255, 1.0f);
+  float intensity = 1.0;
+  if (localLightsettings->lightgame)
+      intensity = localLightsettings->back_intensity;
+  glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0, intensity * 53.0f / 255, 1.0f);
   // и отчищаем цвета
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-  glUseProgram(shaderProgram);
+
+  int uni_MVP = 0, uni_model = 0;
+
+  glUseProgram(lightshaderProgram);
 
   // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
   // матрицы, так как эта строка одинакова, то будем искать её один раз
-  int uni_MVP = glGetUniformLocation(shaderProgram, "MVP");
- 
-  
-
+  uni_MVP = glGetUniformLocation(lightshaderProgram, "MVP");
+  uni_model = glGetUniformLocation(lightshaderProgram, "model");
+  RenderLightGame();
   // рисуем основную штуку:
-  // отправляем нужные матрицы
-  glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
+  // отправляем нужные матрицы свободные или орбитные
+  // свободная - управление на WASD
+  // орбитная - только вокруг обьекта
+  
+  glUniformMatrix4fv(uni_model, 1, GL_FALSE, glm::value_ptr(mainModel));
+  if (localLightsettings->lightgame)
+    glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(light_main_MVP));
+  else
+    glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
   // рисуем
   glBindVertexArray(VAO);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
   glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
 
-  RenderLightGame();
+  
   
   if (!localLightsettings->lightgame) {
+    glUseProgram(basicshaderProgram);
     // рисуем оси:
     // отправляем нужные матрицы
-    glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(axes_MVP));
+    glUniformMatrix4fv(glGetUniformLocation(basicshaderProgram, "MVP"), 1, GL_FALSE,
+                       glm::value_ptr(axes_MVP));
+    int basic_Ambient = glGetUniformLocation(basicshaderProgram, "AmbientLight");
+    glUniform1f(basic_Ambient, 1.0f);
     // рисуем
     RenderAxes();
+    RenderProjection();
+  } 
+  else
+  {
+    // Включаем базовый шейдер для отрисовки самих светильников
+    glUseProgram(basicshaderProgram);
+    int basic_MVP = glGetUniformLocation(basicshaderProgram, "MVP");
+
+    // Ставим максимальную яркость, чтобы светильники всегда были ярко-белыми
+    int basic_Ambient = glGetUniformLocation(basicshaderProgram, "AmbientLight");
+    glUniform1f(basic_Ambient, 1.0f);
+
+    // Рисуем маленькую лампочку, если включена
+    if (localLightsettings->lamp) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(lightSourse_MVP));
+      RenderLightSource();
+    }
+
+    // Рисуем далёкое огромное солнце, если включено
+    if (localLightsettings->sunLight) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(sunSourse_MVP));
+      RenderLightSource();
+    }
   }
 }
 
-void Renderer::SetSize(int framebuffer_width, int framebuffer_height) {
+void Renderer::SetSize(int framebuffer_width, int framebuffer_height, int menuSize) {
   screenWidth = framebuffer_width;
   screenHeight = framebuffer_height;
-}
-void Renderer::SetDefoultPos() {
-  rotMatrix = glm::mat4(1.0f);
-  distance = 2.0f;
+  menuWinWidth = menuSize;
+
+  projWinWidth = framebuffer_width / 5;
 }
 void Renderer::SetLightData(LightSettings* light) { localLightsettings = light; };
 void Renderer::SetVideoData() {
@@ -185,7 +382,7 @@ void Renderer::SetVideoData() {
   // в правый верхний угол
 }
 
-void Renderer::BuildShader() {
+unsigned int Renderer::BuildShader(const char* vertexPath, const char* fragmentPath) {
   // подключения шейдеров к графическому конвейру:
   // read shaders
   std::string vertexCode;
@@ -197,8 +394,8 @@ void Renderer::BuildShader() {
   fShaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
   try {
     // open files
-    vShaderFile.open("shaders/shader.vert");
-    fShaderFile.open("shaders/shader.frag");
+    vShaderFile.open(vertexPath);
+    fShaderFile.open(fragmentPath);
     std::stringstream vShaderStream, fShaderStream;
     // read file’s buffer contents into streams
     // здесь мы просто специфически читаем файл
@@ -242,7 +439,7 @@ void Renderer::BuildShader() {
   };
 
   // shader program
-  shaderProgram = glCreateProgram();
+  unsigned int shaderProgram = glCreateProgram();
   glAttachShader(shaderProgram, vertexShader);
   glAttachShader(shaderProgram, fragmentShader);
   glLinkProgram(shaderProgram);
@@ -256,32 +453,123 @@ void Renderer::BuildShader() {
   glDeleteShader(vertexShader);
   glDeleteShader(fragmentShader);
   glUseProgram(shaderProgram);
+  return shaderProgram;
 }
 
 void Renderer::BuildViewMatrixs(){
 
-    // --------------MAIN MATRIX-----------------
-    glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 1.0f);
-    glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
-    glm::vec3 cameraUp = glm::vec3(0.0f, 1.0f, 0.0f);
-
-    glm::mat4 mainModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -distance));
-    mainModel *= rotMatrix;
-
-    glm::mat4 mainView = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
-
+    int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
+  int screemWindth_tmp =
+      std::max(1, screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth);
     glm::mat4 mainProj = 
-        glm::perspective(glm::radians(60.0f), (float)screenWidth / screenHeight, 0.1f, 100.0f);
-    main_MVP = mainProj * mainView * mainModel;
+        glm::perspective(
+        glm::radians(60.0f), (float)(screemWindth_tmp) / screenHeight,
+        0.1f,
+      100.0f);
+    if (localLightsettings->lightgame)
+    {
+      activeCamera = cameraPos;
+      //--------------MAIN MATRIX-----------------
+      mainModel = rotMatrix;
+      glm::mat4 mainView = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
+      light_main_MVP = mainProj * mainView * mainModel;
 
-    // -----------------AXES MATRIX------------------
+      // 0. Матрица теней СОЛНЦА (лучи параллельны -> ортографическая проекция)
+      if (localLightsettings->sunLight) {
+        float yawRad = glm::radians(localLightsettings->sun_yaw);
+        float pitchRad = glm::radians(localLightsettings->sun_pitch);
+        glm::vec3 sunDir = glm::normalize(
+            glm::vec3(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad)));
 
-    //glm::mat4 axesModel = rotMatrix;
-    glm::mat4 axesView = glm::lookAt(glm::vec3(0.0f, 0.0f, 3.0f), 
-                                     glm::vec3(0.0f, 0.0f, -1.0f),
-                                     glm::vec3(0.0f, 1.0f, 0.0f));
-    glm::mat4 axesProj = glm::ortho(-1.5f, 1.5f, -1.5f, 1.5f, 0.1f, 10.0f);
-    axes_MVP = axesProj * axesView * rotMatrix;
+        // --- ВИЗУАЛЬНОЕ СОЛНЦЕ ---
+        // Ставим куб в 50 юнитах от камеры в сторону источника
+        glm::vec3 visualSunPos = cameraPos + sunDir * 50.0f;
+        glm::mat4 sModel = glm::translate(glm::mat4(1.0f), visualSunPos);
+        sModel = glm::scale(sModel, glm::vec3(5.0f));  // Делаем куб в 5 раз больше
+        sunSourse_MVP = mainProj * mainView * sModel;
+        // -------------------------
+
+        float shadowExtent = std::max(5.0f, objectRadius * 1.5f);
+        glm::mat4 lightProj = glm::ortho(-shadowExtent, shadowExtent, -shadowExtent, shadowExtent,
+                                         0.1f, shadowExtent * 5.0f);
+        glm::mat4 lightView = glm::lookAt(sunDir * (shadowExtent * 1.5f), glm::vec3(0.0f),
+                                          glm::vec3(0.0f, 1.0f, 0.0f));
+        lightSpaceMatrix[0] = lightProj * lightView;
+      }
+
+      // 1. Матрица кубика и теней ЛАМПОЧКИ (перспективная проекция на центр сцены)
+      if (localLightsettings->lamp) {
+        glm::vec3 pos = localLightsettings->point_light_pos;
+        glm::mat4 cubeModel = glm::translate(glm::mat4(1.0f), pos);
+        lightSourse_MVP = mainProj * mainView * cubeModel;
+
+        pointShadowFarPlane = std::max(25.0f, objectRadius * 4.0f);
+        glm::mat4 shadowProj =
+            glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, pointShadowFarPlane);
+
+        pointShadowMatrices[0] = shadowProj * glm::lookAt(pos, pos + glm::vec3(1.0f, 0.0f, 0.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[1] = shadowProj * glm::lookAt(pos, pos + glm::vec3(-1.0f, 0.0f, 0.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[2] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 1.0f, 0.0f),
+                                                          glm::vec3(0.0f, 0.0f, 1.0f));
+        pointShadowMatrices[3] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, -1.0f, 0.0f),
+                                                          glm::vec3(0.0f, 0.0f, -1.0f));
+        pointShadowMatrices[4] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 0.0f, 1.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+        pointShadowMatrices[5] = shadowProj * glm::lookAt(pos, pos + glm::vec3(0.0f, 0.0f, -1.0f),
+                                                          glm::vec3(0.0f, -1.0f, 0.0f));
+      }
+
+      // 2. Матрица теней ПРОЖЕКТОРА (совпадает с позицией и взглядом камеры)
+      if (localLightsettings->spotlight) {
+        float fov = glm::clamp(localLightsettings->spot_outer_cutoff * 2.0f, 10.0f, 120.0f);
+        glm::mat4 lightProj = glm::perspective(glm::radians(fov), 1.0f, 0.3f, 25.0f);
+        glm::mat4 lightView = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
+        lightSpaceMatrix[2] = lightProj * lightView;
+      }
+    }
+    else
+    {
+
+        //--------------MAIN MATRIX-----------------
+        glm::vec3 orbitCamPos = glm::vec3(0.0f, 0.0f, distance);
+        activeCamera = orbitCamPos;
+        mainModel = rotMatrix;
+        glm::mat4 mainView = glm::lookAt(orbitCamPos, glm::vec3(0.0f, 0.0f, 0.0f), cameraUp);
+
+        if (localLightsettings->sunLight) {
+          float yawRad = glm::radians(localLightsettings->sun_yaw);
+          float pitchRad = glm::radians(localLightsettings->sun_pitch);
+          glm::vec3 sunDir = glm::normalize(
+              glm::vec3(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad)));
+
+          // --- ВИЗУАЛЬНОЕ СОЛНЦЕ ---
+          // Ставим куб в 50 юнитах от камеры в сторону источника
+          glm::vec3 visualSunPos = orbitCamPos + sunDir * 50.0f;
+          glm::mat4 sModel = glm::translate(glm::mat4(1.0f), visualSunPos);
+          sModel = glm::scale(sModel, glm::vec3(5.0f));  // Делаем куб в 5 раз больше
+          sunSourse_MVP = mainProj * mainView * sModel;
+          // -------------------------
+
+          float shadowExtent = std::max(5.0f, objectRadius * 1.5f);
+          glm::mat4 lightProj = glm::ortho(-shadowExtent, shadowExtent, -shadowExtent, shadowExtent,
+                                           0.1f, shadowExtent * 5.0f);
+          glm::mat4 lightView = glm::lookAt(sunDir * (shadowExtent * 1.5f), glm::vec3(0.0f),
+                                            glm::vec3(0.0f, 1.0f, 0.0f));
+          lightSpaceMatrix[0] = lightProj * lightView;
+        }
+
+       
+        main_MVP = mainProj * mainView * mainModel;
+        //-----------------AXES MATRIX------------------
+        glm::mat4 axesView = glm::lookAt(glm::vec3(0.0f, 0.0f, 3.0f), 
+                                        glm::vec3(0.0f, 0.0f, -1.0f),
+                                        glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 axesProj = glm::ortho(-1.5f, 1.5f, -1.5f, 1.5f, 0.1f, 10.0f);
+        axes_MVP = axesProj * axesView * rotMatrix;
+    }
+
 }
 
 void Renderer::RotateObject(float deltaX, float deltaY) {
@@ -292,11 +580,186 @@ void Renderer::RotateObject(float deltaX, float deltaY) {
   rotMatrix = delta_rot * rotMatrix;
 }
 
-void Renderer::ZoomObject(float delta_z) {
-  float zoomSpeed = 0.2f;
-  distance += zoomSpeed * delta_z;
+void Renderer::MoveCamera(float forward, float right, float up, float dt) {
+  const float speed = 2.5f * dt;
+  // Вектор "вправо" перпендикулярен взгляду и мировому верху
+  glm::vec3 rightVec = glm::normalize(glm::cross(cameraFront, cameraUp));
 
-  if (distance < 0.5) distance = 0.5;
+  cameraPos += cameraFront * (forward * speed);
+  cameraPos += rightVec * (right * speed);
+  cameraPos += cameraUp * (up * speed);
+}
+
+void Renderer::RotateCamera(float deltaX, float deltaY) {
+  const float sensitivity = 0.15f;
+  yaw += deltaX * sensitivity;
+  pitch -= deltaY * sensitivity;  // Инвертируем Y для привычного обзора
+
+  if (pitch > 89.0f) pitch = 89.0f;
+  if (pitch < -89.0f) pitch = -89.0f;
+
+  glm::vec3 front;
+  front.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+  front.y = sin(glm::radians(pitch));
+  front.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));
+  cameraFront = glm::normalize(front);
+}
+
+void Renderer::SetDefoultPos() {
+  rotMatrix = glm::mat4(1.0f);
+
+  rotMatrix = glm::rotate(rotMatrix, glm::radians(30.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+  rotMatrix = glm::rotate(rotMatrix, glm::radians(-45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+  distance = defaultDistance;
+}
+
+void Renderer::FitCameraToBounds(const MeshBounds& bounds) {
+  float safeRadius = std::max(bounds.radius, 0.5f);
+
+  float aspect = (screenHeight > 0) ? static_cast<float>(screenWidth - projWinWidth - menuWinWidth) /
+                                          static_cast<float>(screenHeight)
+                     : 1.0f;
+  float halfFovV = glm::radians(fovDegrees) * 0.5f;
+  float halfFovH = std::atan(std::tan(halfFovV) * aspect);
+  float minHalfFov = std::min(halfFovV, halfFovH);
+
+  const float margin = 1.35f;
+  float fitDist = (safeRadius / std::sin(minHalfFov)) * margin;
+
+  objectCenter = bounds.center;
+  objectRadius = safeRadius;
+  defaultDistance = fitDist;
+  distance = fitDist;
+  minDistance = safeRadius * 1.15f;
+
+  zNear = std::max(0.05f, safeRadius * 0.02f);
+  zFar = std::max(100.0f, fitDist + safeRadius * 4.0f);
+  zoomStep = safeRadius * 0.15f;
+  UpdateProjFrames(bounds);
+}
+
+void Renderer::ZoomObject(float delta_z) {
+  distance += zoomStep * delta_z;
+  if (distance < minDistance) distance = minDistance;
+}
+
+void Renderer::UpdateProjFrames(const MeshBounds& bounds) {
+  auto makeFrame = [](float uMin, float uMax, float vMin, float vMax, bool keepAspect) {
+    float uCenter = (uMin + uMax) * 0.5f;
+    float vCenter = (vMin + vMax) * 0.5f;
+
+    // Защита от плоских/вырожденных проекций + отступ 20% от краёв слота
+    float halfU = std::max((uMax - uMin) * 0.5f, 0.5f) * 1.2f;
+    float halfV = std::max((vMax - vMin) * 0.5f, 0.5f) * 1.2f;
+
+    if (keepAspect) {
+      float half = std::max(halfU, halfV);
+      halfU = half;
+      halfV = half;
+    }
+
+    float left = uCenter - halfU;
+    float right = uCenter + halfU;
+    float bottom = vCenter - halfV;
+    float top = vCenter + halfV;
+
+    Proj2DFrame frame;
+    frame.ortho = glm::ortho(left, right, bottom, top, -1.0f, 1.0f);
+
+    // Где в координатах [-1, 1] оказывается математический ноль (0, 0)
+    float rawNdcX = -(left + right) / (right - left);
+    float rawNdcY = -(bottom + top) / (top - bottom);
+
+    // Если ноль за пределами кадра — прижимаем ось к краю слота
+    frame.axisNdcX = std::clamp(rawNdcX, -0.85f, 0.85f);
+    frame.axisNdcY = std::clamp(rawNdcY, -0.85f, 0.85f);
+    return frame;
+  };
+
+  // i = 2 (верхний):  плоскость XY — держим масштаб 1:1, чтобы круг не стал овалом
+  projFrames[2] =
+      makeFrame(bounds.mathMin.x, bounds.mathMax.x, bounds.mathMin.y, bounds.mathMax.y, true);
+  // i = 1 (средний):  плоскость XZ — независимый масштаб по Z
+  projFrames[1] =
+      makeFrame(bounds.mathMin.x, bounds.mathMax.x, bounds.mathMin.z, bounds.mathMax.z, false);
+  // i = 0 (нижний):   плоскость YZ — независимый масштаб по Z
+  projFrames[0] =
+      makeFrame(bounds.mathMin.y, bounds.mathMax.y, bounds.mathMin.z, bounds.mathMax.z, false);
+}
+
+void Renderer::RenderProjection() const {
+  // 10 пикселей отступ между квадратами
+  int padding = 10;
+  int slotHeight = screenHeight / 3;
+  int projSlotSize =std::max(std::min(projWinWidth, slotHeight) - 2 * padding, 1);
+  // центрируем оси проекций
+  int paddingCentering = (projWinWidth - projSlotSize) / 2;
+  int paddingBotton = 5;
+  int basic_MVP = glGetUniformLocation(basicshaderProgram, "MVP");
+
+  glDisable(GL_DEPTH_TEST);
+  glEnable(GL_SCISSOR_TEST);
+  
+  // общий фон панели проекций
+  glScissor(screenWidth - projWinWidth, 0, projWinWidth, screenHeight);
+  float intensity = 0.6;
+  glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0, intensity * 53.0f / 255, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+
+  for (int i = 0; i < 3; i++)
+  {
+    int slotStartX = screenWidth - projWinWidth + paddingCentering;
+    int slotStartY = i * slotHeight + paddingBotton;
+    glScissor(slotStartX, slotStartY, projSlotSize, projSlotSize);
+    glViewport(slotStartX, slotStartY, projSlotSize, projSlotSize);
+
+    intensity = 0.2;
+    glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0, intensity * 53.0f / 255, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // =========== ОСИ ==============
+    glBindVertexArray(projAxes_VAO);
+    glLineWidth(1.5f);
+
+    // Горизонтальная ось (вершины 0..9), сдвинутая по вертикали в axisNdcY
+    glm::mat4 hAxisMat =
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, projFrames[i].axisNdcY, 0.0f)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.9f, 0.9f, 1.0f));
+    glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(hAxisMat));
+    if (projFrames[i].axisNdcX > 0.80f)
+    {
+      glDrawArrays(GL_LINES, 0, 2);
+      glDrawArrays(GL_LINES, 6, 4); 
+    }
+    else
+    {
+      glDrawArrays(GL_LINES, 0, 6);
+    }
+    // Вертикальная ось (вершины 10..19), сдвинутая по горизонтали в axisNdcX
+    glm::mat4 vAxisMat =
+        glm::translate(glm::mat4(1.0f), glm::vec3(projFrames[i].axisNdcX, 0.0f, 0.0f)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.9f, 0.9f, 1.0f));
+    glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(vAxisMat));
+    if (projFrames[i].axisNdcY > 0.80f) {
+      glDrawArrays(GL_LINES, 10, 2);
+      glDrawArrays(GL_LINES, 16, 4);
+    } else {
+      glDrawArrays(GL_LINES, 10, 6);
+    }
+
+    // ============== Проекции ====================
+    // Так как мы идём по окна снизу вверх, то проекция XY имеет i = 2
+    if (i == 2 && projXYVertexCount > 0)
+    {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[2].ortho));
+      glBindVertexArray(projXY_VAO);
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, 0, projXYVertexCount);
+    }
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glEnable(GL_DEPTH_TEST);
 }
 
 void Renderer::RenderAxes() const{
@@ -305,7 +768,7 @@ void Renderer::RenderAxes() const{
     // отступ слева
     const int paddingleft = 15;
 
-    glViewport(screenWidth - axesSize - paddingleft, 
+    glViewport(screenWidth - axesSize - paddingleft - projWinWidth, 
         screenHeight - axesSize - paddingleft,
         axesSize, axesSize);
 
@@ -315,20 +778,231 @@ void Renderer::RenderAxes() const{
     glLineWidth(3.0);
     glDrawArrays(GL_LINES, 0, 28);
 }
+void Renderer::RenderLightSource() const {
+  glBindVertexArray(lightSourse_VAO);
+  glDrawArrays(GL_TRIANGLES, 0, 36);
+}
 
 void Renderer::RenderLightGame() const {
 
-    int uni_AmbientLight = glGetUniformLocation(shaderProgram, "AmbientLight");
-    if (localLightsettings->lightgame)
-    {
-      // выставляем параметры фонового света
-      glUniform1f(uni_AmbientLight, localLightsettings->back_intensity);
-    }
-    else
-    {
-      glUniform1f(uni_AmbientLight, 1.0f);
+    const char* samplerNames[3] = {"shadowMapSun", "shadowMapLamp", "shadowMapSpot"};
+    const char* matrixNames[3] = {"dirLight.lightSpaceMatrix", "pointLight.lightSpaceMatrix",
+                                    "spotLight.lightSpaceMatrix"};
+
+
+    glActiveTexture(GL_TEXTURE0);
+
+    int uni_AmbientLight = glGetUniformLocation(lightshaderProgram, "AmbientLight");
+    glUniform1f(uni_AmbientLight, localLightsettings->back_intensity);
+
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useSun"),
+                localLightsettings->sunLight ? 1 : 0);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useLamp"),
+                localLightsettings->lamp ? 1 : 0);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "useSpotlight"),
+                localLightsettings->spotlight ? 1 : 0);
+
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "viewPos"), 1,
+                 glm::value_ptr(activeCamera));
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "diffuseStrength"),
+                localLightsettings->diffuse_intensity);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "specularStrength"),
+                localLightsettings->specular_intensity);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "shininess"),
+                localLightsettings->shininess);
+
+    // Слот 0: Солнце (2D)
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, depthMap[0]);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSun"), 0);
+    glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "dirLight.lightSpaceMatrix"), 1,
+                        GL_FALSE, glm::value_ptr(lightSpaceMatrix[0]));
+
+    // Слот 1: Лампа (Cubemap)
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapLamp"), 1);
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "pointShadowFarPlane"),
+                pointShadowFarPlane);
+
+    // Слот 2: Прожектор (2D)
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, depthMap[2]);
+    glUniform1i(glGetUniformLocation(lightshaderProgram, "shadowMapSpot"), 2);
+    glUniformMatrix4fv(glGetUniformLocation(lightshaderProgram, "spotLight.lightSpaceMatrix"), 1,
+                        GL_FALSE, glm::value_ptr(lightSpaceMatrix[2]));
+    glActiveTexture(GL_TEXTURE0);
+
+    // --- ДАННЫЕ ДЛЯ СОЛНЦА ---
+    if (localLightsettings->sunLight) {
+    float yawRad = glm::radians(localLightsettings->sun_yaw);
+    float pitchRad = glm::radians(localLightsettings->sun_pitch);
+    glm::vec3 sunDir(cos(pitchRad) * cos(yawRad), sin(pitchRad), cos(pitchRad) * sin(yawRad));
+
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.direction"), 1,
+                    glm::value_ptr(sunDir));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "dirLight.color"), 1,
+                    glm::value_ptr(localLightsettings->sun_color));
     }
 
+    // --- ДАННЫЕ ДЛЯ ЛАМПОЧКИ (КУБИКА) ---
+    if (localLightsettings->lamp) {
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.position"), 1,
+                    glm::value_ptr(localLightsettings->point_light_pos));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "pointLight.color"), 1,
+                    glm::value_ptr(localLightsettings->lamp_color));
+    }
+
+    // --- ДАННЫЕ ДЛЯ ПРОЖЕКТОРА (ФОНАРИКА) ---
+    if (localLightsettings->spotlight) {
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.position"), 1,
+                   glm::value_ptr(activeCamera));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.direction"), 1,
+                    glm::value_ptr(cameraFront));
+    glUniform3fv(glGetUniformLocation(lightshaderProgram, "spotLight.color"), 1,
+                    glm::value_ptr(localLightsettings->spot_color));
+
+    // Передаём косинусы углов (в шейдере сравнение идёт через скалярное произведение dot)
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.cutOff"),
+                glm::cos(glm::radians(localLightsettings->spot_cutoff)));
+    glUniform1f(glGetUniformLocation(lightshaderProgram, "spotLight.outerCutOff"),
+                glm::cos(glm::radians(localLightsettings->spot_outer_cutoff)));
+    }
+
+}
+
+void Renderer::InitShadowMap() {
+  glGenFramebuffers(3, depthMapFBO);
+  glGenTextures(3, depthMap);
+
+  float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+  for (int i = 0; i < 3; ++i) {
+    glBindTexture(GL_TEXTURE_2D, depthMap[i]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, SHADOW_WIDTH, SHADOW_HEIGHT, 0,
+                 GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, depthMapFBO[i]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthMap[i], 0);
+    // Цветовой буфер не нужен, пишем только глубину
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+void Renderer::InitPointShadowMap() {
+  glGenFramebuffers(1, &pointDepthFBO);
+  glGenTextures(1, &depthCubemap);
+
+  glBindTexture(GL_TEXTURE_CUBE_MAP, depthCubemap);
+  for (unsigned int i = 0; i < 6; ++i) {
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_DEPTH_COMPONENT, POINT_SHADOW_SIZE,
+                 POINT_SHADOW_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+  }
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, pointDepthFBO);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+                         depthCubemap, 0);
+  glDrawBuffer(GL_NONE);
+  glReadBuffer(GL_NONE);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void Renderer::RenderShadowPass() const {
+  glEnable(GL_POLYGON_OFFSET_FILL);
+  glPolygonOffset(2.0f, 4.0f);
+
+  glBindVertexArray(VAO);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+
+  // 1. Солнце (0) и Прожектор (2) — 2D-карты теней
+  glUseProgram(shadowShaderProgram);
+  glUniformMatrix4fv(glGetUniformLocation(shadowShaderProgram, "model"), 1, GL_FALSE,
+                     glm::value_ptr(mainModel));
+  glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
+  int uni_lightSpace = glGetUniformLocation(shadowShaderProgram, "lightSpaceMatrix");
+
+  int map2DIndices[2] = {0, 2};
+  bool active2D[2] = {localLightsettings->sunLight, localLightsettings->spotlight};
+  for (int k = 0; k < 2; ++k) {
+    if (!active2D[k]) continue;
+    int idx = map2DIndices[k];
+    glBindFramebuffer(GL_FRAMEBUFFER, depthMapFBO[idx]);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glUniformMatrix4fv(uni_lightSpace, 1, GL_FALSE, glm::value_ptr(lightSpaceMatrix[idx]));
+    glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
+  }
+
+  // 2. Лампочка — 6 граней кубической карты
+  if (localLightsettings->lamp) {
+    glUseProgram(pointShadowShaderProgram);
+    glViewport(0, 0, POINT_SHADOW_SIZE, POINT_SHADOW_SIZE);
+    glBindFramebuffer(GL_FRAMEBUFFER, pointDepthFBO);
+
+    glUniformMatrix4fv(glGetUniformLocation(pointShadowShaderProgram, "model"), 1, GL_FALSE,
+                       glm::value_ptr(mainModel));
+    glUniform3fv(glGetUniformLocation(pointShadowShaderProgram, "lightPos"), 1,
+                 glm::value_ptr(localLightsettings->point_light_pos));
+    glUniform1f(glGetUniformLocation(pointShadowShaderProgram, "farPlane"), pointShadowFarPlane);
+
+    int uni_shadowMat = glGetUniformLocation(pointShadowShaderProgram, "shadowMatrix");
+    for (unsigned int face = 0; face < 6; ++face) {
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                             GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, depthCubemap, 0);
+      glClear(GL_DEPTH_BUFFER_BIT);
+      glUniformMatrix4fv(uni_shadowMat, 1, GL_FALSE, glm::value_ptr(pointShadowMatrices[face]));
+      glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
+    }
+  }
+
+  glDisable(GL_POLYGON_OFFSET_FILL);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void Renderer::UpdateMesh(const std::vector<float>& vertices,
+                          const std::vector<unsigned int>& indices) {
+  if (vertices.empty() || indices.empty()) {
+    vertexCount = 0;
+    return;
+  }
+
+  glBindVertexArray(VAO);
+
+  glBindBuffer(GL_ARRAY_BUFFER, VBO);
+  glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(),
+               GL_DYNAMIC_DRAW);
+
+  glBindVertexArray(0);
+
+  vertexCount = static_cast<GLsizei>(indices.size());
+}
+
+void Renderer::UpdateProjXY(const std::vector<float>& vertices)
+{
+  if (vertices.empty()) {
+    projXYVertexCount = 0;
+    return;
+  }
+
+  glBindVertexArray(projXY_VAO);
+  glBindBuffer(GL_ARRAY_BUFFER, projXY_VBO);
+  glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+  glBindVertexArray(0);
+
+  projXYVertexCount = static_cast<int>(vertices.size() / 6);
 }
 
 Renderer::~Renderer()
@@ -336,9 +1010,30 @@ Renderer::~Renderer()
   glDeleteVertexArrays(1, &VAO);
   glDeleteBuffers(1, &VBO);
   glDeleteBuffers(1, &EBO);
+
   glDeleteVertexArrays(1, &axes_VAO);
   glDeleteBuffers(1, &axes_VBO);
-  glDeleteProgram(shaderProgram);
+
+  glDeleteVertexArrays(1, &lightSourse_VAO);
+  glDeleteBuffers(1, &lightSourse_VBO);
+
+  glDeleteProgram(basicshaderProgram);
+  glDeleteProgram(lightshaderProgram);
+
+  glDeleteFramebuffers(3, depthMapFBO);
+  glDeleteTextures(3, depthMap);
+  glDeleteProgram(shadowShaderProgram);
+
+  glDeleteFramebuffers(1, &pointDepthFBO);
+  glDeleteTextures(1, &depthCubemap);
+  glDeleteProgram(pointShadowShaderProgram);
+
+  // 2Д проекции
+  glDeleteVertexArrays(1, &projAxes_VAO);
+  glDeleteBuffers(1, &projAxes_VBO);
+
+  glDeleteVertexArrays(1, &projXY_VAO);
+  glDeleteBuffers(1, &projXY_VBO);
 }
 
 }  // namespace visual_integrator
