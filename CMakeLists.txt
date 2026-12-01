@@ -3,7 +3,7 @@ project(visual_integrator VERSION 0.1.0 LANGUAGES CXX)
 
 option(VISUAL_INTEGRATOR_BUILD_TESTS "Build unit tests" ON)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -22,11 +22,17 @@ add_executable(visual_integrator
   src/ui/menu.cpp 
   src/mathcore/parser.cpp
   src/visualization/voxel.cc  "include/visual_integrator/ui/lightMenu.h" "src/ui/lightMenu.cpp" "include/visual_integrator/ui/LightSettings.h" "include/visual_integrator/ui/SettingMenu.h" "src/ui/SettingMenu.cpp" "include/visual_integrator/mathcore/areaParser.h" "src/mathcore/areaParser.cpp" "include/visual_integrator/mathcore/meshBuilder.h" "src/mathcore/meshBuilder.cpp" "include/visual_integrator/mathcore/Points.h" "include/visual_integrator/rendering/meshbounds.h" "include/visual_integrator/mathcore/meshParameters.h" "include/visual_integrator/rendering/proj2DFrame.h")
-add_custom_command(TARGET visual_integrator POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-  "${CMAKE_SOURCE_DIR}/src/rendering/shaders"
-  "$<TARGET_FILE_DIR:visual_integrator>/shaders"
+file(GLOB shader_sources CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/rendering/shaders/*.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/rendering/shaders/*.frag"
 )
+set(shader_directory "$<TARGET_FILE_DIR:visual_integrator>/shaders")
+add_custom_target(copy_shaders
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_directory}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shader_sources} "${shader_directory}"
+  VERBATIM
+)
+add_dependencies(visual_integrator copy_shaders)
 target_include_directories(visual_integrator PRIVATE include)
 target_link_libraries(visual_integrator PRIVATE
   muparser::muparser

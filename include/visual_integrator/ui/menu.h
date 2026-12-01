@@ -2,15 +2,16 @@
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
-#include "visual_integrator/ui/lightmenu.h"
-#include "visual_integrator/ui/SettingMenu.h"
-#include "visual_integrator/ui/LightSettings.h"
+
 #include "visual_integrator/mathcore/meshParameters.h"
+#include "visual_integrator/ui/LightSettings.h"
+#include "visual_integrator/ui/SettingMenu.h"
+#include "visual_integrator/ui/lightMenu.h"
 
-namespace visual_integrator{
+namespace visual_integrator {
 
-class Menu{
-public:
+class Menu {
+ public:
   char strFunc[128] = "y^2 - x^2";
   char strArea[128] = "x^2 + y^2 < 4";
 
@@ -36,4 +37,3 @@ public:
 };
 
 }  // namespace visual_integrator
-

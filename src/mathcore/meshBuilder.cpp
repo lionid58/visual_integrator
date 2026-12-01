@@ -1,26 +1,26 @@
 #include "visual_integrator/mathcore/meshBuilder.h"
 
+#include <glm/glm.hpp>
+#include <ranges>
+
 namespace visual_integrator {
 
-int MeshBuilder::SetSurface(const std::string& strFunc)
-{
-    surfaceParser.ParseFunc(strFunc);
-    return 0;
+int MeshBuilder::SetSurface(const std::string& strFunc) {
+  surfaceParser.ParseFunc(strFunc);
+  return 0;
 }
 int MeshBuilder::SetArea(const std::string& rawText) {
-    areaParser.ParseArea(rawText);
-    return 0;
+  areaParser.ParseArea(rawText);
+  return 0;
 }
-void MeshBuilder::GetCoordSteps() 
-{
+void MeshBuilder::GetCoordSteps() {
   x_min = localMeshParams->x_section[0], x_max = localMeshParams->x_section[1];
   y_min = localMeshParams->y_section[0], y_max = localMeshParams->y_section[1];
   stepX = (x_max - x_min) / localMeshParams->CountNodes;
   stepY = (y_max - y_min) / localMeshParams->CountNodes;
 }
 
-void MeshBuilder::InitMesh()
-{
+void MeshBuilder::InitMesh() {
   surfacePoints.clear();
   int nodesCount = localMeshParams->CountNodes + 1;
   mesh.assign(nodesCount, std::vector<int>(nodesCount, -1));
@@ -30,21 +30,18 @@ void MeshBuilder::InitMesh()
 
   for (int i = 0; i < nodesCount; i++) {
     double x = x_min + stepX * i;
-    for (int j = 0; j < nodesCount; j++) 
-    {
-        double y = y_min + stepY * j;
-        double z = surfaceParser.Evaluate(x, y, 0);
-        if (std::isfinite(z) && areaParser.IsInside(x, y, z))
-        {
-            mesh[i][j] = nextVertexId++;
-            surfacePoints.push_back(Point3D(x,y ,z));
-        }
+    for (int j = 0; j < nodesCount; j++) {
+      double y = y_min + stepY * j;
+      double z = surfaceParser.Evaluate(x, y, 0);
+      if (std::isfinite(z) && areaParser.IsInside(x, y, z)) {
+        mesh[i][j] = nextVertexId++;
+        surfacePoints.push_back(Point3D(x, y, z));
+      }
     }
   }
 }
 
-void MeshBuilder::TriangulateSurface()
-{
+void MeshBuilder::TriangulateSurface() {
   surfaceIndices.clear();
   borderEdges.clear();
   /*
@@ -54,15 +51,14 @@ void MeshBuilder::TriangulateSurface()
   */
   unsigned int poly[6];
 
-  for (int i = 0; i < localMeshParams->CountNodes; i++) 
-  {
-    for (int j = 0; j < localMeshParams->CountNodes; j++) 
-    {
-      int id[4] = {mesh[i][j], mesh[i + 1][j], mesh[i + 1][j + 1], mesh[i][j + 1]};
+  for (int i = 0; i < localMeshParams->CountNodes; i++) {
+    for (int j = 0; j < localMeshParams->CountNodes; j++) {
+      int id[4] = {mesh[i][j], mesh[i + 1][j], mesh[i + 1][j + 1],
+                   mesh[i][j + 1]};
       // весь квадрат вне области
       if (id[0] == -1 && id[1] == -1 && id[2] == -1 && id[3] == -1) continue;
-      Point2D coord[4] = { GetNodeCoord(i, j), GetNodeCoord(i + 1, j), 
-          GetNodeCoord(i + 1, j + 1), GetNodeCoord(i, j + 1) };
+      Point2D coord[4] = {GetNodeCoord(i, j), GetNodeCoord(i + 1, j),
+                          GetNodeCoord(i + 1, j + 1), GetNodeCoord(i, j + 1)};
 
       // отчищаем массив poly
       for (int tmp_i = 0; tmp_i < 6; tmp_i++) poly[tmp_i] = 0;
@@ -72,8 +68,7 @@ void MeshBuilder::TriangulateSurface()
       unsigned int exitId = 0;
       unsigned int enterId = 0;
 
-      for (int k = 0; k < 4; k++)
-      {
+      for (int k = 0; k < 4; k++) {
         int next = (k + 1) % 4;
 
         bool isGridBorder = (k == 0 && j == 0) ||
@@ -82,17 +77,14 @@ void MeshBuilder::TriangulateSurface()
                             (k == 3 && i == 0);
 
         // если угол нутри добавим его
-        if (id[k] != -1)
-        {
+        if (id[k] != -1) {
           poly[polySize++] = static_cast<unsigned int>(id[k]);
         }
 
         // если один из концов внтри, а другой снаружи
-        if ((id[k] != -1) != (id[next] != -1))
-        {
-          Point3D borderPt = (id[k] != -1) ? 
-              dichotomy(coord[k], coord[next]):
-              dichotomy(coord[next], coord[k]);
+        if ((id[k] != -1) != (id[next] != -1)) {
+          Point3D borderPt = (id[k] != -1) ? dichotomy(coord[k], coord[next])
+                                           : dichotomy(coord[next], coord[k]);
 
           unsigned int newId = static_cast<unsigned int>(surfacePoints.size());
           surfacePoints.push_back(borderPt);
@@ -110,16 +102,18 @@ void MeshBuilder::TriangulateSurface()
             enterId = newId;
             hasEnter = true;
             if (isGridBorder) {
-              borderEdges.push_back({newId, static_cast<unsigned int>(id[next])});
+              borderEdges.push_back(
+                  {newId, static_cast<unsigned int>(id[next])});
             }
           }
         } else if (id[k] != -1 && isGridBorder) {
           // Оба конца внутри и лежат на внешнем краю сетки
-          borderEdges.push_back(
-              {static_cast<unsigned int>(id[k]), static_cast<unsigned int>(id[next])});}
+          borderEdges.push_back({static_cast<unsigned int>(id[k]),
+                                 static_cast<unsigned int>(id[next])});
+        }
       }
 
-        if (polySize == 6) {
+      if (polySize == 6) {
         // Редкий седловой случай (2 противоположных угла внутри):
         // строим 2 отдельных треугольника по углам
         if (id[0] != -1) {
@@ -153,18 +147,19 @@ void MeshBuilder::TriangulateSurface()
           surfaceIndices.push_back(poly[t]);
           surfaceIndices.push_back(poly[t + 1]);
         }
-        // Отрезок границы внутри ячейки всегда идёт от точки выхода к точке входа
+        // Отрезок границы внутри ячейки всегда идёт от точки выхода к точке
+        // входа
         if (hasExit && hasEnter) {
           borderEdges.push_back({exitId, enterId});
         }
       }
-
     }
   }
 }
 
 void MeshBuilder::BuildBottomAndWalls() {
-  const unsigned int topVertexCount = static_cast<unsigned int>(surfacePoints.size());
+  const unsigned int topVertexCount =
+      static_cast<unsigned int>(surfacePoints.size());
   const size_t topIndexCount = surfaceIndices.size();
 
   if (topVertexCount == 0) return;
@@ -203,8 +198,7 @@ void MeshBuilder::BuildBottomAndWalls() {
   }
 }
 
-Point3D MeshBuilder::dichotomy(Point2D inside, Point2D outside)
-{
+Point3D MeshBuilder::dichotomy(Point2D inside, Point2D outside) {
   int iterations = 16;
   double bestZ = surfaceParser.Evaluate(inside.x, inside.y, 0.0);
 
@@ -223,16 +217,15 @@ Point3D MeshBuilder::dichotomy(Point2D inside, Point2D outside)
   return Point3D(inside.x, inside.y, bestZ);
 }
 
-Point2D MeshBuilder::GetNodeCoord(int i, int j) const
-{
+Point2D MeshBuilder::GetNodeCoord(int i, int j) const {
   return Point2D(x_min + stepX * i, y_min + stepY * j);
 }
 
-void MeshBuilder::Build()
-{
+void MeshBuilder::Build() {
   InitMesh();
   TriangulateSurface();
   BuildBottomAndWalls();
+  ComputeNormals();
   PackVertices();
 }
 
@@ -244,14 +237,14 @@ void MeshBuilder::PackVertices() {
     return;
   }
 
-  renderVertices.reserve(surfacePoints.size() * 6);
+  renderVertices.reserve(surfacePoints.size() * 9);
 
   glm::vec3 minPt(std::numeric_limits<float>::max());
   glm::vec3 maxPt(std::numeric_limits<float>::lowest());
   glm::vec3 mathMinPt(std::numeric_limits<float>::max());
   glm::vec3 mathMaxPt(std::numeric_limits<float>::lowest());
 
-  for (const auto& pt : surfacePoints) {
+  for (const auto& [pt, n] : std::views::zip(surfacePoints, pointsNormals)) {
     float mx = static_cast<float>(pt.x);
     float my = static_cast<float>(pt.y);
     float mz = static_cast<float>(pt.z);
@@ -283,6 +276,10 @@ void MeshBuilder::PackVertices() {
     renderVertices.push_back(r);
     renderVertices.push_back(g);
     renderVertices.push_back(b);
+
+    renderVertices.push_back(n.x);
+    renderVertices.push_back(n.y);
+    renderVertices.push_back(n.z);
     bounds.mathMin = mathMinPt;
     bounds.mathMax = mathMaxPt;
   }
@@ -291,8 +288,7 @@ void MeshBuilder::PackVertices() {
   bounds.radius = glm::length(maxPt - bounds.center);
 
   projXYVertices.reserve(borderEdges.size() * 12);
-  for (const auto& [topA, topB] : borderEdges) 
-  {
+  for (const auto& [topA, topB] : borderEdges) {
     const Point3D& pA = surfacePoints[topA];
     const Point3D& pB = surfacePoints[topB];
     projXYVertices.push_back(static_cast<float>(pA.x));
@@ -311,6 +307,24 @@ void MeshBuilder::PackVertices() {
   }
 }
 
-void MeshBuilder::SetMeshParams(MeshParameters* meshParams){ localMeshParams = meshParams; }
+void MeshBuilder::SetMeshParams(MeshParameters* meshParams) {
+  localMeshParams = meshParams;
+}
+
+void MeshBuilder::ComputeNormals() {
+  pointsNormals = std::vector<glm::vec3>(surfacePoints.size(), {0, 0, 0});
+  for (const auto& triangelInd : surfaceIndices | std::views::chunk(3)) {
+    auto normal = glm::cross(surfacePoints.at(triangelInd[1]).get() -
+                                 surfacePoints.at(triangelInd[0]).get(),
+                             surfacePoints.at(triangelInd[2]).get() -
+                                 surfacePoints.at(triangelInd[0]).get());
+    for (const auto& ind : triangelInd) {
+      pointsNormals.at(ind) += normal;
+    }
+  }
+  for (auto& normal : pointsNormals) {
+    normal = glm::normalize(normal);
+  }
+}
 
 }  // namespace visual_integrator
