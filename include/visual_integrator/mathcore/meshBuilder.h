@@ -1,5 +1,7 @@
 #pragma once
+
 #include <algorithm>
+#include <glm/vec3.hpp>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -21,6 +23,9 @@ class MeshBuilder {
   void SetMeshParams(MeshParameters* meshParams);
   int SetSurface(const std::string& strFunc);
   int SetArea(const std::string& strFunc);
+  void SetMeshParams(MeshParameters* meshParams);
+  int SetSurface(const std::string& strFunc);
+  int SetArea(const std::string& strFunc);
 
   // Эта функция будет создавать массив точкек секти,
   // в процесс чего проверять принадлежность точки к области
@@ -31,11 +36,14 @@ class MeshBuilder {
 
   // чтобы в режиме просмотра нельзя было оказаться внутри фигуры
   const MeshBounds& GetBounds() const { return bounds; }
-  const std::vector<float>& GetProjXZVertices() const { return projXZVertices; }
-  const std::vector<float>& GetProjYZVertices() const { return projYZVertices; }
 
   const std::vector<float>& GetProjXYVertices() const { return projXYVertices; }
+  const std::vector<float>& GetProjXYVertices() const { return projXYVertices; }
 
+ private:
+  MeshParameters* localMeshParams = nullptr;
+  ParserFunc surfaceParser;
+  AreaParser areaParser;
   // 3Д сечение
   SliceRenderData BuildSliceData(SliceSettings& slice);
 
@@ -61,6 +69,8 @@ class MeshBuilder {
   std::vector<Point3D> surfacePoints;
   // треугольникеи построенные по точкам поверхности
   std::vector<unsigned int> surfaceIndices;
+  // массив содержащий нормали к точкам
+  std::vector<glm::vec3> pointsNormals;
   // массив содержащий точки и цвет и нормали
   std::vector<float> renderVertices;
   // массив границ
@@ -72,7 +82,16 @@ class MeshBuilder {
   Point3D dichotomy(Point2D inside, Point2D outside);
   void PackVertices();
   MeshBounds bounds;
+  // достраиваем точки лежащие на рёбрах сетки
+  void TriangulateSurface();
+  void BuildBottomAndWalls();
+  void ComputeNormals();
+  Point3D dichotomy(Point2D inside, Point2D outside);
+  void PackVertices();
+  MeshBounds bounds;
 
+  // 2D проекции
+  std::vector<float> projXYVertices;
   // 2D проекции
   std::vector<float> projXYVertices;
 

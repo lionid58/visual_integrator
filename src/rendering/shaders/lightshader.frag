@@ -2,6 +2,7 @@
 
 in vec3 Color;
 in vec3 FragPos;
+in vec3 Normal;
 out vec4 FragColor;
 
 // --- БАЗОВЫЕ ПАРАМЕТРЫ ---
@@ -118,7 +119,7 @@ float CalcPointShadow(vec3 fragPos, vec3 normal, vec3 lightDir) {
 // --- ГЛАВНАЯ ФУНКЦИЯ ---
 void main()
 {
-    vec3 norm = normalize(cross(dFdx(FragPos), dFdy(FragPos)));
+    vec3 norm = Normal;
     vec3 viewDir = normalize(viewPos - FragPos);
     norm = faceforward(norm, -viewDir, norm);
 

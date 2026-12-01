@@ -21,8 +21,7 @@ Set `VCPKG_ROOT` to the directory where vcpkg is installed. On Linux:
 
 ```bash
 export VCPKG_ROOT="$HOME/.local/share/vcpkg"
-cmake --preset default
-cmake --build --preset default
+cmake --workflow --preset default
 ctest --preset default
 ```
 
@@ -31,8 +30,7 @@ the MSVC compiler is available:
 
 ```powershell
 $env:VCPKG_ROOT = "C:\src\vcpkg"
-cmake --preset windows-debug
-cmake --build --preset windows-debug
+cmake --workflow --preset windows-debug
 ctest --preset windows-debug
 ```
 
@@ -46,8 +44,7 @@ cmake --build --preset format-check
 For an optimized build:
 
 ```bash
-cmake --preset release
-cmake --build --preset release
+cmake --workflow --preset release
 ```
 
 The equivalent optimized Windows preset is `windows-release`.
