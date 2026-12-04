@@ -20,6 +20,7 @@ int run()
 	//glViewport(0, 0, framebuffer_width, framebuffer_height);
     renderer.SetVideoData();
     meshbuilder.SetMeshParams(&globalMeshPrameters);
+    renderer.SetDefoultPos();
 	while (!window.should_close()) 
 	{
 		// Start the Dear ImGui frame
@@ -114,6 +115,7 @@ int run()
           renderer.UpdateProjXY(meshbuilder.GetProjXYVertices());
           renderer.FitCameraToBounds(meshbuilder.GetBounds());
 
+          renderer.SetDefoultPos();
           frameChange = true;
           menu.startCalc = false; 
 		}

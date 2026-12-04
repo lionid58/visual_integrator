@@ -7,6 +7,9 @@
 #include "visual_integrator/rendering/proj2DFrame.h"
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <glad/glad.h>
+#include <vector>
 
 namespace visual_integrator {
 
@@ -92,7 +95,7 @@ class Renderer {
     float zoomStep = 0.2f;
     float fovDegrees = 60.0f;
     float zNear = 0.1f;
-    float zFar = 100.0f;
+    float zFar = 10000.0f;
 
 	//Карта теней для Лампы
     static const unsigned int POINT_SHADOW_SIZE = 1024;
@@ -118,6 +121,13 @@ class Renderer {
     unsigned int projXY_VAO = 0, projXY_VBO = 0;
     int projXYVertexCount = 0;
     void InitProjXY();
+
+    // Глобальные оси координат
+    unsigned int worldGrid_VAO, worldGrid_VBO;
+    void InitWorldGrid();
+    GLsizei worldGridVertexCount = 0;  // число вершин серой сетки
+    GLsizei worldAxesVertexCount = 0;  // число вершин цветных осей + стрелок + засечек
+    void RebuildWorldGrid(const MeshBounds& bounds);
 };
 
 }  // namespace visual_integrator

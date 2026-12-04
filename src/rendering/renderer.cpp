@@ -2,7 +2,6 @@
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
-#include <glad/glad.h>
 
 #include <stdexcept>
 
@@ -26,15 +25,6 @@ Renderer::Renderer() {
   glEnable(GL_DEPTH_TEST);
   // обработка мыши находиться в window.cpp
 
-  /* так как функции GlGen... именно создают новые буферы
-  // их надо вынести в конструкто, а иначе при обновления массива vertex[]
-  // мы каждый раз будем генерить новый буфер, не удаляя старый
-  // в общем это нужно от утечек памяти
-  // 
-  // Да и обьяснения формата данных всегда одно и тоже,
-  // отчего это тоже будет здесь.
-  */
-
   // glGenVertexArrays — generate vertex array object names
   glGenVertexArrays(1, &VAO);
   glBindVertexArray(VAO);
@@ -56,6 +46,8 @@ Renderer::Renderer() {
   glEnableVertexAttribArray(1);
 
   InitAxes();
+  InitWorldGrid();
+  RebuildWorldGrid(MeshBounds{});
 
   InitLightSource();
   InitShadowMap();
@@ -64,49 +56,88 @@ Renderer::Renderer() {
   InitProjAxes();
   InitProjXY();
 }
+Renderer::~Renderer() {
+  glDeleteVertexArrays(1, &VAO);
+  glDeleteBuffers(1, &VBO);
+  glDeleteBuffers(1, &EBO);
+
+  glDeleteVertexArrays(1, &axes_VAO);
+  glDeleteBuffers(1, &axes_VBO);
+
+  glDeleteVertexArrays(1, &lightSourse_VAO);
+  glDeleteBuffers(1, &lightSourse_VBO);
+
+  glDeleteProgram(basicshaderProgram);
+  glDeleteProgram(lightshaderProgram);
+
+  glDeleteFramebuffers(3, depthMapFBO);
+  glDeleteTextures(3, depthMap);
+  glDeleteProgram(shadowShaderProgram);
+
+  glDeleteFramebuffers(1, &pointDepthFBO);
+  glDeleteTextures(1, &depthCubemap);
+  glDeleteProgram(pointShadowShaderProgram);
+
+  // 2Д проекции
+  glDeleteVertexArrays(1, &projAxes_VAO);
+  glDeleteBuffers(1, &projAxes_VBO);
+
+  glDeleteVertexArrays(1, &projXY_VAO);
+  glDeleteBuffers(1, &projXY_VBO);
+
+  // Глобальные оси координат
+  glDeleteVertexArrays(1, &worldGrid_VAO);
+  glDeleteBuffers(1, &worldGrid_VBO);
+}
 
 void Renderer::InitAxes() {
-  float axesVertices[] = {
-        // Ось X
-        0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 
-        1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-        // стрелочки
-        1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 
-        0.8f, 0.2f, 0.0f, 1.0f, 0.0f, 0.0f,
-        1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-        0.8f, -0.2f, 0.0f, 1.0f, 0.0f, 0.0f,
-        // буковка
-        1.15f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
-        1.35f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
-        1.15f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
-        1.35f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
+float axesVertices[] = {
+      // Ось X
+      0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 
+      1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+      // стрелочки
+      1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 
+      0.8f, 0.2f, 0.0f, 1.0f, 0.0f, 0.0f,
+      1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+      0.8f, -0.2f, 0.0f, 1.0f, 0.0f, 0.0f,
+      // буковка
+      1.15f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
+      1.35f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
+      1.15f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f, 
+      1.35f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
 
-        // Ось Y
-        0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 
-        0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-        // стрелочки
-        0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-        0.2f, 0.8f, 0.0f, 0.0f, 1.0f, 0.0f,
-        0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-        -0.2f, 0.8f, 0.0f, 0.0f, 1.0f, 0.0f,
-        // буковка
-        0.0f, 1.10f, 0.0f, 0.0f, 1.0f, 0.0f, 
-        0.0f, 1.25f, 0.0f, 0.0f, 1.0f, 0.0f, 
-        0.0f, 1.25f, 0.0f, 0.0f, 1.0f, 0.0f, 
-        -0.1f, 1.40f, 0.0f, 0.0f, 1.0f, 0.0f, 
-        0.0f, 1.25f, 0.0f, 0.0f, 1.0f, 0.0f,
-        0.1f, 1.40f, 0.0f, 0.0f, 1.0f, 0.0f,
+      // Ось Y — теперь назад, вдоль -Z
+      0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 
+      0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f,
+      // стрелочки
+      0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f,
+      0.0f, 0.2f, -0.8f, 0.0f, 1.0f, 0.0f,
+      0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f,
+      0.0f, -0.2f, -0.8f, 0.0f, 1.0f, 0.0f,
+      // буковка Y — ушла за стрелку, в плоскость XY
+      0.0f, 0.0f, -1.10f, 0.0f, 1.0f, 0.0f, 
+      0.0f, 0.0f, -1.25f, 0.0f, 1.0f, 0.0f, 
+      0.0f, 0.0f, -1.25f, 0.0f, 1.0f, 0.0f, 
+      0.1f, 0.0f, -1.40f, 0.0f, 1.0f, 0.0f, 
+      0.0f, 0.0f, -1.25f, 0.0f, 1.0f, 0.0f, 
+      -0.1f, 0.0f, -1.40f, 0.0f, 1.0f, 0.0f, 
 
-        // Ось Z
-        0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 
-        0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-        // стрелочки
-        0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-        0.0f, 0.2f, 0.8f, 0.0f, 0.0f, 1.0f,
-        0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-        0.0f, -0.2f, 0.8f, 0.0f, 0.0f, 1.0f,
-        // буковки не будет
-  };
+      // Ось Z
+      0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 
+      0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+      // стрелочки
+      0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+      0.2f, 0.8f, 0.0f, 0.0f, 0.0f, 1.0f,
+      0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+      -0.2f, 0.8f, 0.0f, 0.0f, 0.0f, 1.0f,
+
+      -0.1f, 1.40f, 0.0f, 0.0f, 0.0f, 1.0f,
+       0.1f, 1.40f, 0.0f, 0.0f, 0.0f, 1.0f,
+       0.1f, 1.40f, 0.0f, 0.0f, 0.0f, 1.0f,
+      -0.1f, 1.15f, 0.0f, 0.0f, 0.0f, 1.0f,
+      -0.1f, 1.15f, 0.0f, 0.0f, 0.0f, 1.0f,
+       0.1f, 1.15f, 0.0f, 0.0f, 0.0f, 1.0f
+};
 
   glGenVertexArrays(1, &axes_VAO);
   glBindVertexArray(axes_VAO);
@@ -260,6 +291,23 @@ void Renderer::InitProjXY()
     glBindBuffer(GL_ARRAY_BUFFER, projXY_VBO);
 
     // Position
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    // color
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+}
+void Renderer::InitWorldGrid()
+{
+    glGenVertexArrays(1, &worldGrid_VAO);
+    glBindVertexArray(worldGrid_VAO);
+
+    glGenBuffers(1, &worldGrid_VBO);
+    glBindBuffer(GL_ARRAY_BUFFER, worldGrid_VBO);
+
+    // position
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
     // color
@@ -463,9 +511,7 @@ void Renderer::BuildViewMatrixs(){
       std::max(1, screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth);
     glm::mat4 mainProj = 
         glm::perspective(
-        glm::radians(60.0f), (float)(screemWindth_tmp) / screenHeight,
-        0.1f,
-      100.0f);
+        glm::radians(60.0f), (float)(screemWindth_tmp) / screenHeight, zNear, zFar);
     if (localLightsettings->lightgame)
     {
       activeCamera = cameraPos;
@@ -637,6 +683,7 @@ void Renderer::FitCameraToBounds(const MeshBounds& bounds) {
   zFar = std::max(100.0f, fitDist + safeRadius * 4.0f);
   zoomStep = safeRadius * 0.15f;
   UpdateProjFrames(bounds);
+  RebuildWorldGrid(bounds);
 }
 
 void Renderer::ZoomObject(float delta_z) {
@@ -761,8 +808,22 @@ void Renderer::RenderProjection() const {
   glDisable(GL_SCISSOR_TEST);
   glEnable(GL_DEPTH_TEST);
 }
-
 void Renderer::RenderAxes() const{
+    int basic_MVP = glGetUniformLocation(basicshaderProgram, "MVP");
+
+    // 1. Мировая сетка (z = 0) и большие 3D-оси в основном вьюпорте с тестом глубины
+    if (worldGridVertexCount + worldAxesVertexCount > 0) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
+      glBindVertexArray(worldGrid_VAO);
+
+      glLineWidth(1.0f);
+      glDrawArrays(GL_LINES, 0, worldGridVertexCount);
+
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, worldGridVertexCount, worldAxesVertexCount);
+    }
+
+    // маленькие оси
     // размер квадрата под оси
     const int axesSize = 120;
     // отступ слева
@@ -774,9 +835,10 @@ void Renderer::RenderAxes() const{
 
     glClear(GL_DEPTH_BUFFER_BIT);
 
+    glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(axes_MVP));
     glBindVertexArray(axes_VAO);
     glLineWidth(3.0);
-    glDrawArrays(GL_LINES, 0, 28);
+    glDrawArrays(GL_LINES, 0, 34);
 }
 void Renderer::RenderLightSource() const {
   glBindVertexArray(lightSourse_VAO);
@@ -1005,35 +1067,103 @@ void Renderer::UpdateProjXY(const std::vector<float>& vertices)
   projXYVertexCount = static_cast<int>(vertices.size() / 6);
 }
 
-Renderer::~Renderer()
-{
-  glDeleteVertexArrays(1, &VAO);
-  glDeleteBuffers(1, &VBO);
-  glDeleteBuffers(1, &EBO);
+void Renderer::RebuildWorldGrid(const MeshBounds& bounds) {
+  // Вот этот ништяк мы отправим видеокарте
+  std::vector<float> verts;
 
-  glDeleteVertexArrays(1, &axes_VAO);
-  glDeleteBuffers(1, &axes_VBO);
+  //Границы глобальной сетки
+  float xMin = std::min(0.0f, bounds.mathMin.x);
+  float xMax = std::max(0.0f, bounds.mathMax.x);
+  float yMin = std::min(0.0f, bounds.mathMin.y);
+  float yMax = std::max(0.0f, bounds.mathMax.y);
+  float zMin = std::min(0.0f, bounds.mathMin.z);
+  float zMax = std::max(0.0f, bounds.mathMax.z);
 
-  glDeleteVertexArrays(1, &lightSourse_VAO);
-  glDeleteBuffers(1, &lightSourse_VBO);
+  // вычисление красивого шага (чтобы вместо 1.4123 было 2)
+  float maxSpan = std::max({xMax - xMin, yMax - yMin, zMax - zMin, 2.0f});
+  float rawStep = std::max(maxSpan, 1.0f) / 6.0f;
+  float step = std::pow(10.0f, std::floor(std::log10(rawStep)));
+  float norm = rawStep / step;
+  if (norm < 1.5f) step = step;
+  else if (norm < 3.5f) step =  2.0f * step;
+  else if (norm < 7.5f) step =  5.0f * step;
+  else step = 10.0f * step;
 
-  glDeleteProgram(basicshaderProgram);
-  glDeleteProgram(lightshaderProgram);
+  // Получаем целочисленные значения краёв глобальной сетки
+  int ixMin = static_cast<int>(std::floor(xMin / step)) - 1;
+  int ixMax = static_cast<int>(std::ceil(xMax / step)) + 1;
+  int iyMin = static_cast<int>(std::floor(yMin / step)) - 1;
+  int iyMax = static_cast<int>(std::ceil(yMax / step)) + 1;
+  int izMin = static_cast<int>(std::floor(zMin / step));
+  int izMax = static_cast<int>(std::ceil(zMax / step)) + 1;
 
-  glDeleteFramebuffers(3, depthMapFBO);
-  glDeleteTextures(3, depthMap);
-  glDeleteProgram(shadowShaderProgram);
+  // вектора цвета
+  const glm::vec3 gridCol(0.32f, 0.36f, 0.42f);
+  const glm::vec3 colX(0.90f, 0.30f, 0.30f);
+  const glm::vec3 colY(0.30f, 0.85f, 0.40f);
+  const glm::vec3 colZ(0.30f, 0.55f, 0.95f);
 
-  glDeleteFramebuffers(1, &pointDepthFBO);
-  glDeleteTextures(1, &depthCubemap);
-  glDeleteProgram(pointShadowShaderProgram);
+  float gxMin = ixMin * step, gxMax = ixMax * step;
+  float gyMin = iyMin * step, gyMax = iyMax * step;
+  float gzMin = izMin * step, gzMax = izMax * step;
+  float gridZ = -0.002f * step;  // микросдвиг вниз от Z-fighting с дном фигуры
 
-  // 2Д проекции
-  glDeleteVertexArrays(1, &projAxes_VAO);
-  glDeleteBuffers(1, &projAxes_VBO);
+  // вспомогательные limbda-функции
+  //координаты и RGB-цвет начала и конца отрезка для отрисовки
+  auto pushLine = [&](glm::vec3 a, glm::vec3 b, glm::vec3 col) {
+    verts.insert(verts.end(), {a.x, a.y, a.z, col.r, col.g, col.b,
+                               b.x, b.y, b.z, col.r, col.g, col.b});
+  };
 
-  glDeleteVertexArrays(1, &projXY_VAO);
-  glDeleteBuffers(1, &projXY_VBO);
+  // Перевод математических (x, y, z) в OpenGL (x, z, -y)
+  auto toGL = [](float mx, float my, float mz) { return glm::vec3(mx, mz, -my); };
+
+  // Сетка z = 0
+  for (int ix = ixMin; ix <= ixMax; ++ix) {
+    if (ix == 0) continue;  // на месте оси Y нарисуем цветную ось
+    float x = ix * step;
+    pushLine(toGL(x, gyMin, gridZ), toGL(x, gyMax, gridZ), gridCol);
+  }
+  for (int iy = iyMin; iy <= iyMax; ++iy) {
+    if (iy == 0) continue;  // на месте оси X нарисуем цветную ось
+    float y = iy * step;
+    pushLine(toGL(gxMin, y, gridZ), toGL(gxMax, y, gridZ), gridCol);
+  }
+  worldGridVertexCount = static_cast<GLsizei>(verts.size() / 6);
+
+  // Глобальные оси
+
+  float tipPad = step * 0.45f;
+  float arrLen = step * 0.28f;
+  float arrW = step * 0.10f;
+  float tick = step * 0.08f;
+
+  // Ось X (красная)
+  float axMaxX = gxMax + tipPad;
+  pushLine(toGL(gxMin, 0.0f, 0.0f), toGL(axMaxX, 0.0f, 0.0f), colX);
+  pushLine(toGL(axMaxX, 0.0f, 0.0f), toGL(axMaxX - arrLen, arrW, 0.0f), colX);
+  pushLine(toGL(axMaxX, 0.0f, 0.0f), toGL(axMaxX - arrLen, -arrW, 0.0f), colX);
+
+  // Ось Y (зелёная)
+  float axMaxY = gyMax + tipPad;
+  pushLine(toGL(0.0f, gyMin, 0.0f), toGL(0.0f, axMaxY, 0.0f), colY);
+  pushLine(toGL(0.0f, axMaxY, 0.0f), toGL(arrW, axMaxY - arrLen, 0.0f), colY);
+  pushLine(toGL(0.0f, axMaxY, 0.0f), toGL(-arrW, axMaxY - arrLen, 0.0f), colY);
+
+  // Ось Z (синяя, вверх)
+  float axMaxZ = gzMax + tipPad;
+  pushLine(toGL(0.0f, 0.0f, gzMin), toGL(0.0f, 0.0f, axMaxZ), colZ);
+  pushLine(toGL(0.0f, 0.0f, axMaxZ), toGL(arrW, 0.0f, axMaxZ - arrLen), colZ);
+  pushLine(toGL(0.0f, 0.0f, axMaxZ), toGL(-arrW, 0.0f, axMaxZ - arrLen), colZ);
+  pushLine(toGL(0.0f, 0.0f, axMaxZ), toGL(0.0f, arrW, axMaxZ - arrLen), colZ);
+  pushLine(toGL(0.0f, 0.0f, axMaxZ), toGL(0.0f, -arrW, axMaxZ - arrLen), colZ);
+
+  worldAxesVertexCount = static_cast<GLsizei>(verts.size() / 6) - worldGridVertexCount;
+
+  glBindVertexArray(worldGrid_VAO);
+  glBindBuffer(GL_ARRAY_BUFFER, worldGrid_VBO);
+  glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_DYNAMIC_DRAW);
+  glBindVertexArray(0);
 }
 
 }  // namespace visual_integrator
