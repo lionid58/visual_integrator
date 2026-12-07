@@ -14,10 +14,17 @@ void Menu::Show() {
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(ImVec2(menuWinSize, viewport->WorkSize.y));
 
-    ImGui::Begin("Menu");
-    ImGui::PushFont(NULL, settingmenu.costom_fontSize);
-    // чтобы флаг не оставался вечно равным true припереключении со вкладки light game:
+    bool isMenuOpen = ImGui::Begin("Menu");
     changed = false; 
+    if (!isMenuOpen)
+    {
+        menuWinSize = 0;
+        changed = true;
+    }
+      
+
+    ImGui::PushFont(NULL, settingmenu.costom_fontSize);
+    // чтобы флаг не оставался вечно равным true припереключении со вкладки light game
 
     if (ImGui::BeginTabBar("MainTabBar"))
     {

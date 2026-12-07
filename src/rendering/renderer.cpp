@@ -323,8 +323,8 @@ void Renderer::render_frame() const {
   
   // тут мы назначаем окно 
   int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
-  glViewport(spaceForProj * menuWinWidth, 0,
-             screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth,
+  glViewport(menuWinWidth, 0,
+             screenWidth - spaceForProj * projWinWidth - menuWinWidth,
              screenHeight);
   // я очень захотел сиреневое окно, оно крутое
   float intensity = 1.0;
@@ -396,12 +396,15 @@ void Renderer::render_frame() const {
   }
 }
 
-void Renderer::SetSize(int framebuffer_width, int framebuffer_height, int menuSize) {
+bool Renderer::SetSize(int framebuffer_width, int framebuffer_height, int menuSize) {
+  bool changes = false;
   screenWidth = framebuffer_width;
   screenHeight = framebuffer_height;
+  if (menuWinWidth == menuSize) changes = true;
   menuWinWidth = menuSize;
 
   projWinWidth = framebuffer_width / 5;
+  return changes;
 }
 void Renderer::SetLightData(LightSettings* light) { localLightsettings = light; };
 void Renderer::SetVideoData() {

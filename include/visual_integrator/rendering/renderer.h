@@ -20,7 +20,7 @@ class Renderer {
 	~Renderer();
 
 	void render_frame() const;
-	void SetSize(int framebuffer_width, int framebuffer_height, int menuSize);
+	bool SetSize(int framebuffer_width, int framebuffer_height, int menuSize);
 	void SetDefoultPos();
     // вот так мы связываем меню и рендер
 	void SetLightData(LightSettings* light);

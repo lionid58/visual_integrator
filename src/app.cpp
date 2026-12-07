@@ -92,7 +92,7 @@ int run()
         ImGui::Render();
 
         const auto [width, height] = window.framebuffer_size();
-        renderer.SetSize(width, height, menu.menuWinSize);
+        frameChange = renderer.SetSize(width, height, menu.menuWinSize);
 
         if (frameChange || menu.changed )
         {
