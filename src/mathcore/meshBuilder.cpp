@@ -239,6 +239,9 @@ void MeshBuilder::Build()
 void MeshBuilder::PackVertices() {
   renderVertices.clear();
   projXYVertices.clear();
+  projXZVertices.clear();
+  projYZVertices.clear();
+
   if (surfacePoints.empty()) {
     bounds = MeshBounds{};
     return;
@@ -309,8 +312,258 @@ void MeshBuilder::PackVertices() {
     projXYVertices.push_back(g);
     projXYVertices.push_back(b);
   }
+
+  BuildSideProjection(0, projXZVertices);  // проекция на XZ
+  BuildSideProjection(1, projYZVertices);  // проекция на YZ
 }
 
 void MeshBuilder::SetMeshParams(MeshParameters* meshParams){ localMeshParams = meshParams; }
+
+SliceRenderData MeshBuilder::BuildSliceData(SliceSettings& slice) {
+  SliceRenderData out;
+  if (!slice.enabled || surfacePoints.empty()) return out;
+
+  auto push3D = [&](float x1, float y1, float z1, float x2, float y2, float z2, float cr, float cg,
+                    float cb) {
+    // Перевод математических (x, y, z) в OpenGL (x, z, -y)
+    out.lines3D.insert(out.lines3D.end(), {x1, z1, -y1, cr, cg, cb, x2, z2, -y2, cr, cg, cb});
+  };
+
+  auto push2D = [&](int slot, float u1, float v1, float u2, float v2, float cr, float cg,
+                    float cb) {
+    out.projLines[slot].insert(out.projLines[slot].end(),
+                               {u1, v1, 0.0f, cr, cg, cb, u2, v2, 0.0f, cr, cg, cb});
+  };
+
+  auto pushRect2D = [&](int slot, float u0, float u1, float v0, float v1, float cr, float cg,
+                        float cb) {
+    push2D(slot, u0, v0, u1, v0, cr, cg, cb);
+    push2D(slot, u1, v0, u1, v1, cr, cg, cb);
+    push2D(slot, u1, v1, u0, v1, cr, cg, cb);
+    push2D(slot, u0, v1, u0, v0, cr, cg, cb);
+  };
+
+  float xMin = bounds.mathMin.x, xMax = bounds.mathMax.x;
+  float yMin = bounds.mathMin.y, yMax = bounds.mathMax.y;
+  float zMin = std::min(0.0f, bounds.mathMin.z);
+  float zMax = std::max(0.0f, bounds.mathMax.z);
+
+  // 1. Две секущие плоскости на границах диапазона range[0] и range[1] (голубой цвет)
+  for (int k = 0; k < 2; ++k) {
+    float val = slice.range[k];
+    if (slice.axis == 0) {  // X = val
+      push3D(val, yMin, zMin, val, yMax, zMin, 0.2f, 0.9f, 1.0f);
+      push3D(val, yMax, zMin, val, yMax, zMax, 0.2f, 0.9f, 1.0f);
+      push3D(val, yMax, zMax, val, yMin, zMax, 0.2f, 0.9f, 1.0f);
+      push3D(val, yMin, zMax, val, yMin, zMin, 0.2f, 0.9f, 1.0f);
+      push2D(2, val, yMin, val, yMax, 0.2f, 0.9f, 1.0f);
+      push2D(1, val, zMin, val, zMax, 0.2f, 0.9f, 1.0f);
+    } else if (slice.axis == 1) {  // Y = val
+      push3D(xMin, val, zMin, xMax, val, zMin, 0.2f, 0.9f, 1.0f);
+      push3D(xMax, val, zMin, xMax, val, zMax, 0.2f, 0.9f, 1.0f);
+      push3D(xMax, val, zMax, xMin, val, zMax, 0.2f, 0.9f, 1.0f);
+      push3D(xMin, val, zMax, xMin, val, zMin, 0.2f, 0.9f, 1.0f);
+      push2D(2, xMin, val, xMax, val, 0.2f, 0.9f, 1.0f);
+      push2D(0, val, zMin, val, zMax, 0.2f, 0.9f, 1.0f);
+    } else {  // Два горизонтальных сечения Z = val
+      push3D(xMin, yMin, val, xMax, yMin, val, 0.2f, 0.9f, 1.0f);
+      push3D(xMax, yMin, val, xMax, yMax, val, 0.2f, 0.9f, 1.0f);
+      push3D(xMax, yMax, val, xMin, yMax, val, 0.2f, 0.9f, 1.0f);
+      push3D(xMin, yMax, val, xMin, yMin, val, 0.2f, 0.9f, 1.0f);
+      push2D(1, xMin, val, xMax, val, 0.2f, 0.9f, 1.0f);
+      push2D(0, yMin, val, yMax, val, 0.2f, 0.9f, 1.0f);
+    }
+  }
+
+  // 2. Координаты центра параллелепипеда и его высота
+  float px = slice.fixedX;
+  float py = slice.fixedY;
+  float pzTop = 0.0f;
+
+  if (slice.axis == 0) {
+    px = slice.currentPos;
+    double z = surfaceParser.Evaluate(px, py, 0.0);
+    pzTop = std::isfinite(z) ? static_cast<float>(z) : 0.0f;
+  } else if (slice.axis == 1) {
+    py = slice.currentPos;
+    double z = surfaceParser.Evaluate(px, py, 0.0);
+    pzTop = std::isfinite(z) ? static_cast<float>(z) : 0.0f;
+  } else {
+    pzTop = slice.currentPos;  // По оси Z бегунок напрямую задаёт высоту параллелепипеда
+  }
+  slice.evaluatedZ = pzTop;
+
+  // Если выбран X или Y, дополнительно рисуем 2 горизонтальных уровня (z = 0 и z = pzTop)
+  if (slice.axis != 2) {
+    float levels[2] = {0.0f, pzTop};
+    for (float lvl : levels) {
+      push3D(xMin, yMin, lvl, xMax, yMin, lvl, 0.45f, 0.55f, 0.70f);
+      push3D(xMax, yMin, lvl, xMax, yMax, lvl, 0.45f, 0.55f, 0.70f);
+      push3D(xMax, yMax, lvl, xMin, yMax, lvl, 0.45f, 0.55f, 0.70f);
+      push3D(xMin, yMax, lvl, xMin, yMin, lvl, 0.45f, 0.55f, 0.70f);
+    }
+  }
+
+  // 3. Строим 3D-параллелепипед (жёлтый цвет)
+  float half = slice.boxWidth * 0.5f;
+  float x0 = px - half, x1 = px + half;
+  float y0 = py - half, y1 = py + half;
+  float z0 = std::min(0.0f, pzTop);
+  float z1 = std::max(0.0f, pzTop);
+
+  // Нижняя и верхняя грани + 4 вертикальных ребра
+  push3D(x0, y0, z0, x1, y0, z0, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y0, z0, x1, y1, z0, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y1, z0, x0, y1, z0, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y1, z0, x0, y0, z0, 1.0f, 0.9f, 0.1f);
+
+  push3D(x0, y0, z1, x1, y0, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y0, z1, x1, y1, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y1, z1, x0, y1, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y1, z1, x0, y0, z1, 1.0f, 0.9f, 0.1f);
+
+  push3D(x0, y0, z0, x0, y0, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y0, z0, x1, y0, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x1, y1, z0, x1, y1, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y1, z0, x0, y1, z1, 1.0f, 0.9f, 0.1f);
+
+  // 4. Кривые сечений z = f(x, py) и z = f(px, y) для правых 2D-графиков (оранжевый цвет)
+  const int samples = 120;
+  // Слот 1: XZ при фиксированном Y = py
+  bool hasPrev = false;
+  float prevU = 0.0f, prevV = 0.0f;
+  for (int s = 0; s <= samples; ++s) {
+    float sx = xMin + (xMax - xMin) * (static_cast<float>(s) / samples);
+    double sz = surfaceParser.Evaluate(sx, py, 0.0);
+    if (std::isfinite(sz) && areaParser.IsInside(sx, py, sz)) {
+      float fz = static_cast<float>(sz);
+      if (hasPrev) push2D(1, prevU, prevV, sx, fz, 1.0f, 0.45f, 0.25f);
+      prevU = sx;
+      prevV = fz;
+      hasPrev = true;
+    } else {
+      hasPrev = false;
+    }
+  }
+
+  // Слот 0: YZ при фиксированном X = px
+  hasPrev = false;
+  for (int s = 0; s <= samples; ++s) {
+    float sy = yMin + (yMax - yMin) * (static_cast<float>(s) / samples);
+    double sz = surfaceParser.Evaluate(px, sy, 0.0);
+    if (std::isfinite(sz) && areaParser.IsInside(px, sy, sz)) {
+      float fz = static_cast<float>(sz);
+      if (hasPrev) push2D(0, prevU, prevV, sy, fz, 1.0f, 0.45f, 0.25f);
+      prevU = sy;
+      prevV = fz;
+      hasPrev = true;
+    } else {
+      hasPrev = false;
+    }
+  }
+
+  // 5. Прямоугольники проекций параллелепипеда на все 3 плоскости (XY, XZ, YZ)
+  pushRect2D(2, x0, x1, y0, y1, 1.0f, 0.9f, 0.1f);  // XY
+  pushRect2D(1, x0, x1, z0, z1, 1.0f, 0.9f, 0.1f);  // XZ
+  pushRect2D(0, y0, y1, z0, z1, 1.0f, 0.9f, 0.1f);  // YZ
+
+  return out;
+}
+
+void MeshBuilder::BuildSideProjection(int axis, std::vector<float>& outVerts) {
+  outVerts.clear();
+  if (surfacePoints.empty() || surfaceIndices.empty()) return;
+
+  float uMin = (axis == 0) ? bounds.mathMin.x : bounds.mathMin.y;
+  float uMax = (axis == 0) ? bounds.mathMax.x : bounds.mathMax.y;
+  float span = uMax - uMin;
+  if (span < 1e-6f) return;
+
+  constexpr int numBins = 160;
+  std::vector<float> minZ(numBins + 1, std::numeric_limits<float>::max());
+  std::vector<float> maxZ(numBins + 1, std::numeric_limits<float>::lowest());
+  std::vector<bool> valid(numBins + 1, false);
+
+  float step = span / static_cast<float>(numBins);
+  float invStep = static_cast<float>(numBins) / span;
+
+  auto record = [&](int k, float z) {
+    if (k < 0 || k > numBins) return;
+    minZ[k] = std::min(minZ[k], z);
+    maxZ[k] = std::max(maxZ[k], z);
+    valid[k] = true;
+  };
+
+  auto rasterizeEdge = [&](const Point3D& a, const Point3D& b) {
+    float u1 = static_cast<float>(axis == 0 ? a.x : a.y);
+    float z1 = static_cast<float>(a.z);
+    float u2 = static_cast<float>(axis == 0 ? b.x : b.y);
+    float z2 = static_cast<float>(b.z);
+
+    if (u1 > u2) {
+      std::swap(u1, u2);
+      std::swap(z1, z2);
+    }
+
+    float fStart = (u1 - uMin) * invStep;
+    float fEnd = (u2 - uMin) * invStep;
+
+    int kStart = std::max(0, static_cast<int>(std::ceil(fStart - 1e-5f)));
+    int kEnd = std::min(numBins, static_cast<int>(std::floor(fEnd + 1e-5f)));
+
+    float du = u2 - u1;
+    if (kStart <= kEnd) {
+      for (int k = kStart; k <= kEnd; ++k) {
+        if (du > 1e-7f) {
+          float uk = uMin + k * step;
+          float t = std::clamp((uk - u1) / du, 0.0f, 1.0f);
+          record(k, z1 + t * (z2 - z1));
+        } else {
+          record(k, z1);
+          record(k, z2);
+        }
+      }
+    } else {
+      int kNear = std::clamp(static_cast<int>(std::round((fStart + fEnd) * 0.5f)), 0, numBins);
+      record(kNear, z1);
+      record(kNear, z2);
+    }
+  };
+
+  // Проходим по всем треугольникам меша (поверхность, дно z=0 и стенки)
+  for (size_t i = 0; i + 2 < surfaceIndices.size(); i += 3) {
+    const Point3D& p0 = surfacePoints[surfaceIndices[i]];
+    const Point3D& p1 = surfacePoints[surfaceIndices[i + 1]];
+    const Point3D& p2 = surfacePoints[surfaceIndices[i + 2]];
+    rasterizeEdge(p0, p1);
+    rasterizeEdge(p1, p2);
+    rasterizeEdge(p2, p0);
+  }
+
+  auto pushSeg = [&](float u1, float v1, float u2, float v2) {
+    outVerts.insert(outVerts.end(), {u1, v1, 0.0f, r, g, b, u2, v2, 0.0f, r, g, b});
+  };
+
+  outVerts.reserve((numBins + 1) * 24);
+  for (int k = 0; k <= numBins; ++k) {
+    if (!valid[k]) continue;
+    float uk = uMin + k * step;
+
+    // Вертикальные замыкающие грани на левом и правом краях каждого куска проекции
+    if (k == 0 || !valid[k - 1]) {
+      pushSeg(uk, minZ[k], uk, maxZ[k]);
+    }
+    if (k == numBins || !valid[k + 1]) {
+      pushSeg(uk, minZ[k], uk, maxZ[k]);
+    }
+
+    // Верхняя и нижняя огибающие
+    if (k < numBins && valid[k + 1]) {
+      float uNext = uMin + (k + 1) * step;
+      pushSeg(uk, maxZ[k], uNext, maxZ[k + 1]);
+      pushSeg(uk, minZ[k], uNext, minZ[k + 1]);
+    }
+  }
+}
 
 }  // namespace visual_integrator

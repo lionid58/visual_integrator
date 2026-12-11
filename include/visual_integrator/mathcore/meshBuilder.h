@@ -6,6 +6,7 @@
 #include "visual_integrator/mathcore/areaParser.h"
 #include "visual_integrator/rendering/meshbounds.h"
 #include "visual_integrator/mathcore/meshParameters.h"
+#include "visual_integrator/ui/SliceSettings.h"
 #include<limits>
 #include <algorithm>
 
@@ -30,8 +31,13 @@ public:
 
 	//чтобы в режиме просмотра нельзя было оказаться внутри фигуры
 	const MeshBounds& GetBounds() const { return bounds; }
+	const std::vector<float>& GetProjXZVertices() const { return projXZVertices; }
+    const std::vector<float>& GetProjYZVertices() const { return projYZVertices; }
 
 	const std::vector<float>& GetProjXYVertices() const { return projXYVertices; }
+
+	// 3Д сечение
+        SliceRenderData BuildSliceData(SliceSettings& slice);
 
 private:
 	MeshParameters* localMeshParams = nullptr;
@@ -69,6 +75,10 @@ private:
 
 	// 2D проекции
     std::vector<float> projXYVertices;
+
+	std::vector<float> projXZVertices;
+    std::vector<float> projYZVertices;
+    void BuildSideProjection(int axis, std::vector<float>& outVerts);
 };
 
 }  // namespace visual_integrator

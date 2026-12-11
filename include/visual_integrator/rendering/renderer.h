@@ -5,6 +5,7 @@
 #include "visual_integrator/ui/LightSettings.h"
 #include "visual_integrator/rendering/meshbounds.h"
 #include "visual_integrator/rendering/proj2DFrame.h"
+#include "visual_integrator/ui/SliceSettings.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -41,6 +42,12 @@ class Renderer {
 
     // проекции 2Д
     void UpdateProjXY(const std::vector<float>& vertices);
+    void UpdateProjXZ(const std::vector<float>& vertices);
+    void UpdateProjYZ(const std::vector<float>& vertices);
+
+    // 3Д сечение 
+    void SetSliceData(SliceSettings* slice);
+    void UpdateSliceData(const SliceRenderData& data);
 
   private:
     LightSettings* localLightsettings = nullptr;
@@ -128,6 +135,26 @@ class Renderer {
     GLsizei worldGridVertexCount = 0;  // число вершин серой сетки
     GLsizei worldAxesVertexCount = 0;  // число вершин цветных осей + стрелок + засечек
     void RebuildWorldGrid(const MeshBounds& bounds);
+
+    //3Д сечение 
+    SliceSettings* localSliceSettings = nullptr;
+    unsigned int slice3D_VAO = 0, slice3D_VBO = 0;
+    int slice3DVertexCount = 0;
+
+    unsigned int sliceProj_VAO[3] = {0, 0, 0};
+    unsigned int sliceProj_VBO[3] = {0, 0, 0};
+    int sliceProjVertexCount[3] = {0, 0, 0};
+
+    void InitLineBuffer(unsigned int& vao, unsigned int& vbo);
+    void UploadLineBuffer(unsigned int vao, unsigned int vbo, const std::vector<float>& vertices,
+                          int& outCount);
+    void InitSliceBuffers();
+
+    unsigned int projXZ_VAO = 0, projXZ_VBO = 0;
+    int projXZVertexCount = 0;
+
+    unsigned int projYZ_VAO = 0, projYZ_VBO = 0;
+    int projYZVertexCount = 0;
 };
 
 }  // namespace visual_integrator

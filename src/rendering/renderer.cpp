@@ -55,6 +55,8 @@ Renderer::Renderer() {
 
   InitProjAxes();
   InitProjXY();
+
+  InitSliceBuffers();
 }
 Renderer::~Renderer() {
   glDeleteVertexArrays(1, &VAO);
@@ -88,6 +90,18 @@ Renderer::~Renderer() {
   // Глобальные оси координат
   glDeleteVertexArrays(1, &worldGrid_VAO);
   glDeleteBuffers(1, &worldGrid_VBO);
+
+  //3Д сечение 
+  glDeleteVertexArrays(1, &slice3D_VAO);
+  glDeleteBuffers(1, &slice3D_VBO);
+  glDeleteVertexArrays(3, sliceProj_VAO);
+  glDeleteBuffers(3, sliceProj_VBO);
+
+  glDeleteVertexArrays(1, &projXZ_VAO);
+  glDeleteBuffers(1, &projXZ_VBO);
+
+  glDeleteVertexArrays(1, &projYZ_VAO);
+  glDeleteBuffers(1, &projYZ_VBO);
 }
 
 void Renderer::InitAxes() {
@@ -353,25 +367,39 @@ void Renderer::render_frame() const {
     glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(light_main_MVP));
   else
     glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
-  // рисуем
+  bool sliceActive =
+      (!localLightsettings->lightgame && localSliceSettings && localSliceSettings->enabled);
+
+  if (sliceActive) {
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+  }
+
   glBindVertexArray(VAO);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
   glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
 
+  if (sliceActive) {
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  }
   
-  
-  if (!localLightsettings->lightgame) {
+if (!localLightsettings->lightgame) {
     glUseProgram(basicshaderProgram);
-    // рисуем оси:
-    // отправляем нужные матрицы
-    glUniformMatrix4fv(glGetUniformLocation(basicshaderProgram, "MVP"), 1, GL_FALSE,
-                       glm::value_ptr(axes_MVP));
     int basic_Ambient = glGetUniformLocation(basicshaderProgram, "AmbientLight");
     glUniform1f(basic_Ambient, 1.0f);
-    // рисуем
+
+    // 1. Рисуем 3D-сечение в основном вьюпорте, ДО смены glViewport в RenderAxes()
+    if (sliceActive && slice3DVertexCount > 0) {
+      glUniformMatrix4fv(glGetUniformLocation(basicshaderProgram, "MVP"), 1, GL_FALSE,
+                         glm::value_ptr(main_MVP));
+      glBindVertexArray(slice3D_VAO);
+      glLineWidth(2.5f);
+      glDrawArrays(GL_LINES, 0, slice3DVertexCount);
+    }
+
+    // 2. Мировая сетка и угловой гизмо (переключает glViewport на 120x120)
     RenderAxes();
     RenderProjection();
-  } 
+  }
   else
   {
     // Включаем базовый шейдер для отрисовки самих светильников
@@ -800,12 +828,29 @@ void Renderer::RenderProjection() const {
 
     // ============== Проекции ====================
     // Так как мы идём по окна снизу вверх, то проекция XY имеет i = 2
-    if (i == 2 && projXYVertexCount > 0)
-    {
+    // ============== Проекции ====================
+    // Снизу вверх: 0 = YZ, 1 = XZ, 2 = XY
+    if (i == 2 && projXYVertexCount > 0) {
       glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[2].ortho));
       glBindVertexArray(projXY_VAO);
       glLineWidth(2.0f);
       glDrawArrays(GL_LINES, 0, projXYVertexCount);
+    } else if (i == 1 && projXZVertexCount > 0) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[1].ortho));
+      glBindVertexArray(projXZ_VAO);
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, 0, projXZVertexCount);
+    } else if (i == 0 && projYZVertexCount > 0) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[0].ortho));
+      glBindVertexArray(projYZ_VAO);
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, 0, projYZVertexCount);
+    }
+    if (localSliceSettings && localSliceSettings->enabled && sliceProjVertexCount[i] > 0) {
+      glUniformMatrix4fv(basic_MVP, 1, GL_FALSE, glm::value_ptr(projFrames[i].ortho));
+      glBindVertexArray(sliceProj_VAO[i]);
+      glLineWidth(2.0f);
+      glDrawArrays(GL_LINES, 0, sliceProjVertexCount[i]);
     }
   }
   glDisable(GL_SCISSOR_TEST);
@@ -1068,6 +1113,15 @@ void Renderer::UpdateProjXY(const std::vector<float>& vertices)
   glBindVertexArray(0);
 
   projXYVertexCount = static_cast<int>(vertices.size() / 6);
+
+  InitLineBuffer(projXZ_VAO, projXZ_VBO);
+  InitLineBuffer(projYZ_VAO, projYZ_VBO);
+}
+void Renderer::UpdateProjXZ(const std::vector<float>& vertices) {
+  UploadLineBuffer(projXZ_VAO, projXZ_VBO, vertices, projXZVertexCount);
+}
+void Renderer::UpdateProjYZ(const std::vector<float>& vertices) {
+  UploadLineBuffer(projYZ_VAO, projYZ_VBO, vertices, projYZVertexCount);
 }
 
 void Renderer::RebuildWorldGrid(const MeshBounds& bounds) {
@@ -1169,4 +1223,48 @@ void Renderer::RebuildWorldGrid(const MeshBounds& bounds) {
   glBindVertexArray(0);
 }
 
+void Renderer::SetSliceData(SliceSettings* slice) { localSliceSettings = slice; }
+
+void Renderer::InitLineBuffer(unsigned int& vao, unsigned int& vbo) {
+  glGenVertexArrays(1, &vao);
+  glBindVertexArray(vao);
+
+  glGenBuffers(1, &vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+  glEnableVertexAttribArray(1);
+
+  glBindVertexArray(0);
+}
+
+void Renderer::UploadLineBuffer(unsigned int vao, unsigned int vbo,
+                                const std::vector<float>& vertices, int& outCount) {
+  if (vertices.empty()) {
+    outCount = 0;
+    return;
+  }
+  glBindVertexArray(vao);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
+  glBindVertexArray(0);
+  outCount = static_cast<int>(vertices.size() / 6);
+}
+
+void Renderer::InitSliceBuffers() {
+  InitLineBuffer(slice3D_VAO, slice3D_VBO);
+  for (int i = 0; i < 3; ++i) {
+    InitLineBuffer(sliceProj_VAO[i], sliceProj_VBO[i]);
+  }
+}
+
+void Renderer::UpdateSliceData(const SliceRenderData& data) {
+  UploadLineBuffer(slice3D_VAO, slice3D_VBO, data.lines3D, slice3DVertexCount);
+  for (int i = 0; i < 3; ++i) {
+    UploadLineBuffer(sliceProj_VAO[i], sliceProj_VBO[i], data.projLines[i],
+                     sliceProjVertexCount[i]);
+  }
+}
 }  // namespace visual_integrator

@@ -2,7 +2,8 @@
 namespace visual_integrator {
 
 
-void Menu::Show() {
+void Menu::Show(SliceSettings& slice, const MeshBounds& bounds, bool& sliceChanged)
+{
 
 	if (openDemoWind) ImGui::ShowDemoWindow();
 
@@ -50,10 +51,69 @@ void Menu::Show() {
             ImGui::SliderFloat2("Y section", localMeshParams->y_section, -5.0, 5.0f, NULL, 0);
 
             //--------------ANIMATION PARAMS--------------
-            ImGui::SeparatorText("Name It later");
-            ImGui::SetNextItemWidth(-1.0);
-            ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
-            
+            //ImGui::SeparatorText("Name It later");
+            //ImGui::SetNextItemWidth(-1.0);
+            //ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "In develop...");
+            ImGui::SeparatorText("3D SLICE & PARALLELEPIPED");
+            if (ImGui::Checkbox("Enable Slice", &slice.enabled)) {
+              sliceChanged = true;
+            }
+
+            if (slice.enabled) {
+              ImGui::Text("Axis:");
+              ImGui::SameLine();
+              if (ImGui::RadioButton("X", &slice.axis, 0)) {
+                slice.range[0] = bounds.mathMin.x;
+                slice.range[1] = bounds.mathMax.x;
+                slice.currentPos = (slice.range[0] + slice.range[1]) * 0.5f;
+                sliceChanged = true;
+              }
+              ImGui::SameLine();
+              if (ImGui::RadioButton("Y", &slice.axis, 1)) {
+                slice.range[0] = bounds.mathMin.y;
+                slice.range[1] = bounds.mathMax.y;
+                slice.currentPos = (slice.range[0] + slice.range[1]) * 0.5f;
+                sliceChanged = true;
+              }
+              ImGui::SameLine();
+              if (ImGui::RadioButton("Z", &slice.axis, 2)) {
+                slice.range[0] = std::min(0.0f, bounds.mathMin.z);
+                slice.range[1] = std::max(0.0f, bounds.mathMax.z);
+                slice.currentPos = (slice.range[0] + slice.range[1]) * 0.5f;
+                sliceChanged = true;
+              }
+
+              if (ImGui::InputFloat2("Range [a, b]", slice.range)) {
+                if (slice.range[0] > slice.range[1]) std::swap(slice.range[0], slice.range[1]);
+                slice.currentPos = std::clamp(slice.currentPos, slice.range[0], slice.range[1]);
+                sliceChanged = true;
+              }
+
+              if (ImGui::SliderFloat("Point on range", &slice.currentPos, slice.range[0],
+                                     slice.range[1])) {
+                sliceChanged = true;
+              }
+
+              if (slice.axis != 0) {
+                if (ImGui::SliderFloat("X pos", &slice.fixedX, bounds.mathMin.x,
+                                       bounds.mathMax.x)) {
+                  sliceChanged = true;
+                }
+              }
+              if (slice.axis != 1) {
+                if (ImGui::SliderFloat("Y pos", &slice.fixedY, bounds.mathMin.y,
+                                       bounds.mathMax.y)) {
+                  sliceChanged = true;
+                }
+              }
+
+              if (ImGui::SliderFloat("Box width", &slice.boxWidth, 0.05f, 2.0f)) {
+                sliceChanged = true;
+              }
+
+              ImGui::Text("Height z = %.3f | Volume ~ %.3f", slice.evaluatedZ,
+                          slice.boxWidth * slice.boxWidth * std::abs(slice.evaluatedZ));
+            }
             //--------------DELETE LATER------------------
             ImGui::SeparatorText("DELETE LATER");
             ImGui::Checkbox("Demo window", &openDemoWind);

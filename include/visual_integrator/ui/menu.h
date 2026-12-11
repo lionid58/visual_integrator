@@ -6,6 +6,9 @@
 #include "visual_integrator/ui/SettingMenu.h"
 #include "visual_integrator/ui/LightSettings.h"
 #include "visual_integrator/mathcore/meshParameters.h"
+#include "visual_integrator/ui/SliceSettings.h"
+#include "visual_integrator/rendering/meshbounds.h"
+#include <algorithm>
 
 namespace visual_integrator{
 
@@ -14,7 +17,7 @@ public:
   char strFunc[128] = "y^2 - x^2";
   char strArea[128] = "x^2 + y^2 < 4";
 
-  bool startCalc = false;
+  bool startCalc = true;
   bool openDemoWind = false;
   bool openLightWind = false;
 
@@ -25,7 +28,7 @@ public:
   Menu() = default;
   ~Menu() = default;
   void SetMeshParams(MeshParameters* meshParams);
-  void Show();
+  void Show(SliceSettings& slice, const MeshBounds& bounds, bool& sliceChanged);
 
   LightMenu lightmenu;
   SettingMenu settingmenu;

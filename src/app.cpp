@@ -8,6 +8,7 @@ int run()
     bool prev_lightgame = false;
     LightSettings globalLightsettings;
     MeshParameters globalMeshPrameters;
+    SliceSettings sliceSettings;
 
 	Window window;
 	Renderer renderer;
@@ -21,6 +22,8 @@ int run()
     renderer.SetVideoData();
     meshbuilder.SetMeshParams(&globalMeshPrameters);
     renderer.SetDefoultPos();
+    renderer.SetSliceData(&sliceSettings);
+    bool sliceChanged = false;
 	while (!window.should_close()) 
 	{
 		// Start the Dear ImGui frame
@@ -88,7 +91,7 @@ int run()
         }
 
         //window.HideMouse(globalLightsettings.lightgame);
-        menu.Show();
+        menu.Show(sliceSettings, meshbuilder.GetBounds(), sliceChanged);
         ImGui::Render();
 
         const auto [width, height] = window.framebuffer_size();
@@ -98,6 +101,10 @@ int run()
         {
             renderer.BuildViewMatrixs();
             frameChange = false;
+        }
+        if (sliceChanged) {
+          renderer.UpdateSliceData(meshbuilder.BuildSliceData(sliceSettings));
+          sliceChanged = false;
         }
 
         renderer.render_frame();
@@ -113,7 +120,26 @@ int run()
 
           renderer.UpdateMesh(meshbuilder.GetVertices(), meshbuilder.GetIndices());
           renderer.UpdateProjXY(meshbuilder.GetProjXYVertices());
+          renderer.UpdateProjXZ(meshbuilder.GetProjXZVertices());
+          renderer.UpdateProjYZ(meshbuilder.GetProjYZVertices());
+          
           renderer.FitCameraToBounds(meshbuilder.GetBounds());
+
+          const auto& b = meshbuilder.GetBounds();
+          sliceSettings.fixedX = (b.mathMin.x + b.mathMax.x) * 0.5f;
+          sliceSettings.fixedY = (b.mathMin.y + b.mathMax.y) * 0.5f;
+          if (sliceSettings.axis == 0) {
+            sliceSettings.range[0] = b.mathMin.x;
+            sliceSettings.range[1] = b.mathMax.x;
+          } else if (sliceSettings.axis == 1) {
+            sliceSettings.range[0] = b.mathMin.y;
+            sliceSettings.range[1] = b.mathMax.y;
+          } else {
+            sliceSettings.range[0] = std::min(0.0f, b.mathMin.z);
+            sliceSettings.range[1] = std::max(0.0f, b.mathMax.z);
+          }
+          sliceSettings.currentPos = (sliceSettings.range[0] + sliceSettings.range[1]) * 0.5f;
+          renderer.UpdateSliceData(meshbuilder.BuildSliceData(sliceSettings));
 
           renderer.SetDefoultPos();
           frameChange = true;
