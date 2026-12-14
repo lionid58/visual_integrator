@@ -5,6 +5,7 @@ namespace visual_integrator {
 
 struct SliceSettings {
   bool enabled = false;            // Включить режим сечения
+  bool wireframe = true;		   // включение каркасного режима
   int axis = 0;                    // 0 = X, 1 = Y, 2 = Z
   float range[2] = {-2.0f, 2.0f};  // Диапазон отрезка [a, b] (две секущие плоскости)
   float currentPos = 0.0f;         // Положение бегунка на отрезке [a, b]

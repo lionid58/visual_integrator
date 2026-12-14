@@ -343,93 +343,254 @@ SliceRenderData MeshBuilder::BuildSliceData(SliceSettings& slice) {
     push2D(slot, u0, v1, u0, v0, cr, cg, cb);
   };
 
+  // Поиск допустимого диапазона [domMin, domMax] и глобального максимума |f| вдоль 1D-прямой
+  struct Extremum1D {
+    bool found = false;
+    float domMin = 0.0f;
+    float domMax = 0.0f;
+    float uBest = 0.0f;
+    float zBest = 0.0f;
+  };
+
+  auto findExtremum1D = [&](bool varyY, float fixedCoord, float uMin, float uMax) -> Extremum1D {
+    Extremum1D res;
+    res.domMin = uMin;
+    res.domMax = uMax;
+    res.uBest = 0.5f * (uMin + uMax);
+    if (uMax <= uMin + 1e-7f) return res;
+
+    auto evalValid = [&](double u, double& outZ) -> bool {
+      double x = varyY ? static_cast<double>(fixedCoord) : u;
+      double y = varyY ? u : static_cast<double>(fixedCoord);
+      double z = surfaceParser.Evaluate(x, y, 0.0);
+      if (!std::isfinite(z) || !areaParser.IsInside(x, y, z)) return false;
+      outZ = z;
+      return true;
+    };
+
+    // Уточнение границы области дихотомией
+    auto bisectBorder = [&](double uIn, double uOut, double& outU, double& outZ) {
+      outU = uIn;
+      evalValid(uIn, outZ);
+      double a = uIn, b = uOut;
+      for (int it = 0; it < 16; ++it) {
+        double m = 0.5 * (a + b);
+        double zm = 0.0;
+        if (evalValid(m, zm)) {
+          a = m;
+          outU = m;
+          outZ = zm;
+        } else {
+          b = m;
+        }
+      }
+    };
+
+    // Уточнение локального максимума |f| методом золотого сечения
+    auto goldenMaxAbs = [&](double a, double b, double& outU, double& outZ) -> bool {
+      constexpr double phi = 0.6180339887498949;
+      double c = b - phi * (b - a);
+      double d = a + phi * (b - a);
+      double zc = 0.0, zd = 0.0;
+      double fc = evalValid(c, zc) ? std::abs(zc) : -1.0;
+      double fd = evalValid(d, zd) ? std::abs(zd) : -1.0;
+
+      for (int it = 0; it < 32; ++it) {
+        if (fc < fd) {
+          a = c;
+          c = d;
+          fc = fd;
+          d = a + phi * (b - a);
+          fd = evalValid(d, zd) ? std::abs(zd) : -1.0;
+        } else {
+          b = d;
+          d = c;
+          fd = fc;
+          c = b - phi * (b - a);
+          fc = evalValid(c, zc) ? std::abs(zc) : -1.0;
+        }
+      }
+      double mid = 0.5 * (a + b);
+      if (evalValid(mid, outZ)) {
+        outU = mid;
+        return true;
+      }
+      return false;
+    };
+
+    constexpr int N = 256;
+    std::vector<double> us(N + 1);
+    std::vector<double> zs(N + 1, 0.0);
+    std::vector<bool> ok(N + 1, false);
+    double du = (static_cast<double>(uMax) - static_cast<double>(uMin)) / N;
+
+    for (int i = 0; i <= N; ++i) {
+      us[i] = static_cast<double>(uMin) + du * i;
+      ok[i] = evalValid(us[i], zs[i]);
+    }
+
+    double bestAbs = -1.0;
+    double bestU = 0.5 * (uMin + uMax);
+    double bestZ = 0.0;
+    double dMin = std::numeric_limits<double>::max();
+    double dMax = std::numeric_limits<double>::lowest();
+
+    auto consider = [&](double u, double z) {
+      double az = std::abs(z);
+      if (!res.found || az > bestAbs) {
+        res.found = true;
+        bestAbs = az;
+        bestU = u;
+        bestZ = z;
+      }
+    };
+
+    int i = 0;
+    while (i <= N) {
+      if (!ok[i]) {
+        ++i;
+        continue;
+      }
+      int start = i;
+      while (i <= N && ok[i]) ++i;
+      int end = i - 1;
+
+      double lu = us[start], lz = zs[start];
+      if (start > 0) bisectBorder(us[start], us[start - 1], lu, lz);
+
+      double ru = us[end], rz = zs[end];
+      if (end < N) bisectBorder(us[end], us[end + 1], ru, rz);
+
+      dMin = std::min(dMin, lu);
+      dMax = std::max(dMax, ru);
+      consider(lu, lz);
+      consider(ru, rz);
+
+      for (int k = start; k <= end; ++k) {
+        consider(us[k], zs[k]);
+        double leftU = (k > start) ? us[k - 1] : lu;
+        double rightU = (k < end) ? us[k + 1] : ru;
+        double leftAbs = (k > start) ? std::abs(zs[k - 1]) : std::abs(lz);
+        double rightAbs = (k < end) ? std::abs(zs[k + 1]) : std::abs(rz);
+        double curAbs = std::abs(zs[k]);
+
+        if (curAbs >= leftAbs && curAbs >= rightAbs && rightU > leftU + 1e-9) {
+          double optU = 0.0, optZ = 0.0;
+          if (goldenMaxAbs(leftU, rightU, optU, optZ)) {
+            consider(optU, optZ);
+          }
+        }
+      }
+    }
+
+    if (res.found) {
+      res.domMin = static_cast<float>(dMin);
+      res.domMax = static_cast<float>(dMax);
+      res.uBest = static_cast<float>(bestU);
+      res.zBest = static_cast<float>(bestZ);
+    }
+    return res;
+  };
+
   float xMin = bounds.mathMin.x, xMax = bounds.mathMax.x;
   float yMin = bounds.mathMin.y, yMax = bounds.mathMax.y;
   float zMin = std::min(0.0f, bounds.mathMin.z);
   float zMax = std::max(0.0f, bounds.mathMax.z);
 
-  // 1. Две секущие плоскости на границах диапазона range[0] и range[1] (голубой цвет)
-  for (int k = 0; k < 2; ++k) {
-    float val = slice.range[k];
-    if (slice.axis == 0) {  // X = val
-      push3D(val, yMin, zMin, val, yMax, zMin, 0.2f, 0.9f, 1.0f);
-      push3D(val, yMax, zMin, val, yMax, zMax, 0.2f, 0.9f, 1.0f);
-      push3D(val, yMax, zMax, val, yMin, zMax, 0.2f, 0.9f, 1.0f);
-      push3D(val, yMin, zMax, val, yMin, zMin, 0.2f, 0.9f, 1.0f);
-      push2D(2, val, yMin, val, yMax, 0.2f, 0.9f, 1.0f);
-      push2D(1, val, zMin, val, zMax, 0.2f, 0.9f, 1.0f);
-    } else if (slice.axis == 1) {  // Y = val
-      push3D(xMin, val, zMin, xMax, val, zMin, 0.2f, 0.9f, 1.0f);
-      push3D(xMax, val, zMin, xMax, val, zMax, 0.2f, 0.9f, 1.0f);
-      push3D(xMax, val, zMax, xMin, val, zMax, 0.2f, 0.9f, 1.0f);
-      push3D(xMin, val, zMax, xMin, val, zMin, 0.2f, 0.9f, 1.0f);
-      push2D(2, xMin, val, xMax, val, 0.2f, 0.9f, 1.0f);
-      push2D(0, val, zMin, val, zMax, 0.2f, 0.9f, 1.0f);
-    } else {  // Два горизонтальных сечения Z = val
-      push3D(xMin, yMin, val, xMax, yMin, val, 0.2f, 0.9f, 1.0f);
-      push3D(xMax, yMin, val, xMax, yMax, val, 0.2f, 0.9f, 1.0f);
-      push3D(xMax, yMax, val, xMin, yMax, val, 0.2f, 0.9f, 1.0f);
-      push3D(xMin, yMax, val, xMin, yMin, val, 0.2f, 0.9f, 1.0f);
-      push2D(1, xMin, val, xMax, val, 0.2f, 0.9f, 1.0f);
-      push2D(0, yMin, val, yMax, val, 0.2f, 0.9f, 1.0f);
+  float rLo = std::min(slice.range[0], slice.range[1]);
+  float rHi = std::max(slice.range[0], slice.range[1]);
+  slice.currentPos = std::clamp(slice.currentPos, rLo, rHi);
+
+  // 1. Жёлтые направляющие плоскости/линии на границах введённого диапазона [rLo, rHi]
+  // 1. Жёлтые направляющие на 2D-проекциях через границы диапазона [rLo, rHi]
+  const float yr = 1.0f, yg = 0.9f, yb = 0.1f;
+  for (float val : {rLo, rHi}) {
+    if (slice.axis == 0) {
+      push3D(val, yMin, 0.0f, val, yMax, 0.0f, yr, yg, yb);
+      push2D(2, val, yMin, val, yMax, yr, yg, yb);
+      push2D(1, val, zMin, val, zMax, yr, yg, yb);
+    } else if (slice.axis == 1) {
+      push3D(xMin, val, 0.0f, xMax, val, 0.0f, yr, yg, yb);
+      push2D(2, xMin, val, xMax, val, yr, yg, yb);
+      push2D(0, val, zMin, val, zMax, yr, yg, yb);
+    } else {
+      push2D(1, xMin, val, xMax, val, yr, yg, yb);
+      push2D(0, yMin, val, yMax, val, yr, yg, yb);
     }
   }
 
-  // 2. Координаты центра параллелепипеда и его высота
+  // 2. Габариты жёлтого бруска и точка экстремума (px, py, pzTop)
+  float x0 = xMin, x1 = xMax;
+  float y0 = yMin, y1 = yMax;
   float px = slice.fixedX;
   float py = slice.fixedY;
   float pzTop = 0.0f;
 
-  if (slice.axis == 0) {
+if (slice.axis == 0) {
     px = slice.currentPos;
-    double z = surfaceParser.Evaluate(px, py, 0.0);
-    pzTop = std::isfinite(z) ? static_cast<float>(z) : 0.0f;
+    Extremum1D ext = findExtremum1D(true, px, yMin, yMax);
+
+    x0 = rLo;
+    x1 = rHi;
+    y0 = yMin;  // всегда полная ширина тела по побочной оси Y
+    y1 = yMax;
+    py = ext.uBest;
+    pzTop = ext.found ? ext.zBest : 0.0f;
+    slice.fixedX = px;
+    slice.fixedY = py;
+
+    push3D(px, py, 0.0f, px, py, pzTop, 0.2f, 0.9f, 1.0f);
+    push2D(2, px, y0, px, y1, 0.2f, 0.9f, 1.0f);
+    push2D(1, px, zMin, px, zMax, 0.2f, 0.9f, 1.0f);
   } else if (slice.axis == 1) {
     py = slice.currentPos;
-    double z = surfaceParser.Evaluate(px, py, 0.0);
-    pzTop = std::isfinite(z) ? static_cast<float>(z) : 0.0f;
+    Extremum1D ext = findExtremum1D(false, py, xMin, xMax);
+
+    y0 = rLo;
+    y1 = rHi;
+    x0 = xMin;  // всегда полная ширина тела по побочной оси X
+    x1 = xMax;
+    px = ext.uBest;
+    pzTop = ext.found ? ext.zBest : 0.0f;
+    slice.fixedX = px;
+    slice.fixedY = py;
+
+    push3D(px, py, 0.0f, px, py, pzTop, 0.2f, 0.9f, 1.0f);
+    push2D(2, x0, py, x1, py, 0.2f, 0.9f, 1.0f);
+    push2D(0, py, zMin, py, zMax, 0.2f, 0.9f, 1.0f);
   } else {
-    pzTop = slice.currentPos;  // По оси Z бегунок напрямую задаёт высоту параллелепипеда
+    // Случай Z оставляем прежним
+    float half = slice.boxWidth * 0.5f;
+    x0 = px - half;
+    x1 = px + half;
+    y0 = py - half;
+    y1 = py + half;
+    pzTop = slice.currentPos;
   }
+
   slice.evaluatedZ = pzTop;
 
-  // Если выбран X или Y, дополнительно рисуем 2 горизонтальных уровня (z = 0 и z = pzTop)
-  if (slice.axis != 2) {
-    float levels[2] = {0.0f, pzTop};
-    for (float lvl : levels) {
-      push3D(xMin, yMin, lvl, xMax, yMin, lvl, 0.45f, 0.55f, 0.70f);
-      push3D(xMax, yMin, lvl, xMax, yMax, lvl, 0.45f, 0.55f, 0.70f);
-      push3D(xMax, yMax, lvl, xMin, yMax, lvl, 0.45f, 0.55f, 0.70f);
-      push3D(xMin, yMax, lvl, xMin, yMin, lvl, 0.45f, 0.55f, 0.70f);
-    }
-  }
-
-  // 3. Строим 3D-параллелепипед (жёлтый цвет)
-  float half = slice.boxWidth * 0.5f;
-  float x0 = px - half, x1 = px + half;
-  float y0 = py - half, y1 = py + half;
+  // 3. Строим жёлтый 3D-параллелепипед [x0, x1] x [y0, y1] x [z0, z1]
   float z0 = std::min(0.0f, pzTop);
   float z1 = std::max(0.0f, pzTop);
 
-  // Нижняя и верхняя грани + 4 вертикальных ребра
-  push3D(x0, y0, z0, x1, y0, z0, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y0, z0, x1, y1, z0, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y1, z0, x0, y1, z0, 1.0f, 0.9f, 0.1f);
-  push3D(x0, y1, z0, x0, y0, z0, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y0, z0, x1, y0, z0, yr, yg, yb);
+  push3D(x1, y0, z0, x1, y1, z0, yr, yg, yb);
+  push3D(x1, y1, z0, x0, y1, z0, yr, yg, yb);
+  push3D(x0, y1, z0, x0, y0, z0, yr, yg, yb);
 
-  push3D(x0, y0, z1, x1, y0, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y0, z1, x1, y1, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y1, z1, x0, y1, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x0, y1, z1, x0, y0, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y0, z1, x1, y0, z1, yr, yg, yb);
+  push3D(x1, y0, z1, x1, y1, z1, yr, yg, yb);
+  push3D(x1, y1, z1, x0, y1, z1, yr, yg, yb);
+  push3D(x0, y1, z1, x0, y0, z1, yr, yg, yb);
 
-  push3D(x0, y0, z0, x0, y0, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y0, z0, x1, y0, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x1, y1, z0, x1, y1, z1, 1.0f, 0.9f, 0.1f);
-  push3D(x0, y1, z0, x0, y1, z1, 1.0f, 0.9f, 0.1f);
+  push3D(x0, y0, z0, x0, y0, z1, yr, yg, yb);
+  push3D(x1, y0, z0, x1, y0, z1, yr, yg, yb);
+  push3D(x1, y1, z0, x1, y1, z1, yr, yg, yb);
+  push3D(x0, y1, z0, x0, y1, z1, yr, yg, yb);
 
-  // 4. Кривые сечений z = f(x, py) и z = f(px, y) для правых 2D-графиков (оранжевый цвет)
+  // 4. Оранжевые кривые сечений z = f(x, y_экс) и z = f(x0, y) для правых 2D-графиков
   const int samples = 120;
-  // Слот 1: XZ при фиксированном Y = py
   bool hasPrev = false;
   float prevU = 0.0f, prevV = 0.0f;
   for (int s = 0; s <= samples; ++s) {
@@ -446,7 +607,6 @@ SliceRenderData MeshBuilder::BuildSliceData(SliceSettings& slice) {
     }
   }
 
-  // Слот 0: YZ при фиксированном X = px
   hasPrev = false;
   for (int s = 0; s <= samples; ++s) {
     float sy = yMin + (yMax - yMin) * (static_cast<float>(s) / samples);
@@ -463,9 +623,9 @@ SliceRenderData MeshBuilder::BuildSliceData(SliceSettings& slice) {
   }
 
   // 5. Прямоугольники проекций параллелепипеда на все 3 плоскости (XY, XZ, YZ)
-  pushRect2D(2, x0, x1, y0, y1, 1.0f, 0.9f, 0.1f);  // XY
-  pushRect2D(1, x0, x1, z0, z1, 1.0f, 0.9f, 0.1f);  // XZ
-  pushRect2D(0, y0, y1, z0, z1, 1.0f, 0.9f, 0.1f);  // YZ
+  pushRect2D(2, x0, x1, y0, y1, yr, yg, yb);  // XY
+  pushRect2D(1, x0, x1, z0, z1, yr, yg, yb);  // XZ
+  pushRect2D(0, y0, y1, z0, z1, yr, yg, yb);  // YZ
 
   return out;
 }

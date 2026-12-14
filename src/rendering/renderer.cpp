@@ -369,16 +369,16 @@ void Renderer::render_frame() const {
     glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
   bool sliceActive =
       (!localLightsettings->lightgame && localSliceSettings && localSliceSettings->enabled);
+  bool wireframeActive = (sliceActive && localSliceSettings->wireframe);
 
-  if (sliceActive) {
+  if (wireframeActive) {
     glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
   }
 
   glBindVertexArray(VAO);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
   glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
 
-  if (sliceActive) {
+  if (wireframeActive) {
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
   }
   
@@ -389,11 +389,15 @@ if (!localLightsettings->lightgame) {
 
     // 1. Рисуем 3D-сечение в основном вьюпорте, ДО смены glViewport в RenderAxes()
     if (sliceActive && slice3DVertexCount > 0) {
+      glDisable(GL_DEPTH_TEST);
+
       glUniformMatrix4fv(glGetUniformLocation(basicshaderProgram, "MVP"), 1, GL_FALSE,
                          glm::value_ptr(main_MVP));
       glBindVertexArray(slice3D_VAO);
       glLineWidth(2.5f);
       glDrawArrays(GL_LINES, 0, slice3DVertexCount);
+
+      glEnable(GL_DEPTH_TEST);
     }
 
     // 2. Мировая сетка и угловой гизмо (переключает glViewport на 120x120)

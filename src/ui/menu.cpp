@@ -60,6 +60,7 @@ void Menu::Show(SliceSettings& slice, const MeshBounds& bounds, bool& sliceChang
             }
 
             if (slice.enabled) {
+              ImGui::Checkbox("carcase mode", &slice.wireframe);
               ImGui::Text("Axis:");
               ImGui::SameLine();
               if (ImGui::RadioButton("X", &slice.axis, 0)) {
@@ -94,25 +95,11 @@ void Menu::Show(SliceSettings& slice, const MeshBounds& bounds, bool& sliceChang
                 sliceChanged = true;
               }
 
-              if (slice.axis != 0) {
-                if (ImGui::SliderFloat("X pos", &slice.fixedX, bounds.mathMin.x,
-                                       bounds.mathMax.x)) {
-                  sliceChanged = true;
-                }
+              if (slice.axis == 0) {
+                ImGui::Text("y_ext = %.4f, f(x0, y_ext) = %.4f", slice.fixedY, slice.evaluatedZ);
+              } else if (slice.axis == 1) {
+                ImGui::Text("x_ext = %.4f, f(x_ext, y0) = %.4f", slice.fixedX, slice.evaluatedZ);
               }
-              if (slice.axis != 1) {
-                if (ImGui::SliderFloat("Y pos", &slice.fixedY, bounds.mathMin.y,
-                                       bounds.mathMax.y)) {
-                  sliceChanged = true;
-                }
-              }
-
-              if (ImGui::SliderFloat("Box width", &slice.boxWidth, 0.05f, 2.0f)) {
-                sliceChanged = true;
-              }
-
-              ImGui::Text("Height z = %.3f | Volume ~ %.3f", slice.evaluatedZ,
-                          slice.boxWidth * slice.boxWidth * std::abs(slice.evaluatedZ));
             }
             //--------------DELETE LATER------------------
             ImGui::SeparatorText("DELETE LATER");
