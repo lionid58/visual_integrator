@@ -22,11 +22,26 @@ add_executable(visual_integrator
   src/ui/menu.cpp 
   src/mathcore/parser.cpp
   src/visualization/voxel.cc  "include/visual_integrator/ui/lightMenu.h" "src/ui/lightMenu.cpp" "include/visual_integrator/ui/LightSettings.h" "include/visual_integrator/ui/SettingMenu.h" "src/ui/SettingMenu.cpp" "include/visual_integrator/mathcore/areaParser.h" "src/mathcore/areaParser.cpp" "include/visual_integrator/mathcore/meshBuilder.h" "src/mathcore/meshBuilder.cpp" "include/visual_integrator/mathcore/Points.h" "include/visual_integrator/rendering/meshbounds.h" "include/visual_integrator/mathcore/meshParameters.h" "include/visual_integrator/rendering/proj2DFrame.h")
-add_custom_command(TARGET visual_integrator POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-  "${CMAKE_SOURCE_DIR}/src/rendering/shaders"
-  "$<TARGET_FILE_DIR:visual_integrator>/shaders"
-)
+set(shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/rendering/shaders")
+set(shader_output_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+if(CMAKE_CONFIGURATION_TYPES)
+  set(shader_output_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/shaders")
+endif()
+file(GLOB shader_files CONFIGURE_DEPENDS "${shader_dir}/*.vert" "${shader_dir}/*.frag")
+set(shader_outputs)
+foreach(shader IN LISTS shader_files)
+  get_filename_component(filename "${shader}" NAME)
+  set(output "${shader_output_dir}/${filename}")
+  add_custom_command(OUTPUT "${output}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_output_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${shader}" "${output}"
+    DEPENDS "${shader}"
+    VERBATIM)
+  list(APPEND shader_outputs "${output}")
+endforeach()
+add_custom_target(copy_shaders DEPENDS ${shader_outputs})
+add_dependencies(visual_integrator copy_shaders)
+target_sources(visual_integrator PRIVATE src/rendering/shader_source.cpp)
 target_include_directories(visual_integrator PRIVATE include)
 target_link_libraries(visual_integrator PRIVATE
   muparser::muparser
@@ -56,6 +71,9 @@ if(VISUAL_INTEGRATOR_BUILD_TESTS)
   find_package(GTest CONFIG REQUIRED)
   add_executable(unit_tests tests/smoke_test.cpp "src/mathcore/parser.cpp"  "include/visual_integrator/ui/lightMenu.h" "src/ui/lightMenu.cpp" "include/visual_integrator/ui/LightSettings.h" "include/visual_integrator/ui/SettingMenu.h" "src/ui/SettingMenu.cpp" "include/visual_integrator/mathcore/areaParser.h" "src/mathcore/areaParser.cpp" "include/visual_integrator/mathcore/meshBuilder.h" "src/mathcore/meshBuilder.cpp" "include/visual_integrator/mathcore/Points.h" "include/visual_integrator/rendering/meshbounds.h" "include/visual_integrator/mathcore/meshParameters.h" "include/visual_integrator/rendering/proj2DFrame.h")
   target_include_directories(unit_tests PRIVATE include)
+  target_sources(unit_tests PRIVATE tests/shader_sources_test.cpp)
+  target_sources(unit_tests PRIVATE src/rendering/shader_source.cpp)
+  add_dependencies(unit_tests copy_shaders)
   target_link_libraries(unit_tests PRIVATE
     GTest::gtest_main
     muparser::muparser

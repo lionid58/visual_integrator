@@ -6,8 +6,8 @@
 #include <stdexcept>
 
 #include <iostream>
-#include <fstream>
-#include <sstream>
+
+#include "visual_integrator/rendering/shader_source.h"
 
 namespace visual_integrator {
 
@@ -16,10 +16,10 @@ Renderer::Renderer() {
     throw std::runtime_error("Failed to load OpenGL");
   }
   // Шейдеров несколько, так что собиаем их в конструкторе
-  basicshaderProgram = BuildShader("shaders/shader.vert", "shaders/shader.frag");
-  lightshaderProgram = BuildShader("shaders/lightshader.vert", "shaders/lightshader.frag");
-  shadowShaderProgram = BuildShader("shaders/shadow.vert", "shaders/shadow.frag");
-  pointShadowShaderProgram = BuildShader("shaders/point_shadow.vert", "shaders/point_shadow.frag");
+  basicshaderProgram = BuildShader("shader.vert", "shader.frag");
+  lightshaderProgram = BuildShader("lightshader.vert", "lightshader.frag");
+  shadowShaderProgram = BuildShader("shadow.vert", "shadow.frag");
+  pointShadowShaderProgram = BuildShader("point_shadow.vert", "point_shadow.frag");
 
   // эта строка отвечает за обработку глубины
   glEnable(GL_DEPTH_TEST);
@@ -466,36 +466,11 @@ void Renderer::SetVideoData() {
 }
 
 unsigned int Renderer::BuildShader(const char* vertexPath, const char* fragmentPath) {
-  // подключения шейдеров к графическому конвейру:
-  // read shaders
-  std::string vertexCode;
-  std::string fragmentCode;
-  std::ifstream vShaderFile;
-  std::ifstream fShaderFile;
-  // ensure ifstream objects can throw exceptions:
-  vShaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-  fShaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-  try {
-    // open files
-    vShaderFile.open(vertexPath);
-    fShaderFile.open(fragmentPath);
-    std::stringstream vShaderStream, fShaderStream;
-    // read file’s buffer contents into streams
-    // здесь мы просто специфически читаем файл
-    // (read buffer) возвращает указатель на внутренний низкоуровневый буфер открытого файла
-    vShaderStream << vShaderFile.rdbuf();
-    fShaderStream << fShaderFile.rdbuf();
-    // close file handlers
-    vShaderFile.close();
-    fShaderFile.close();
-    // convert stream into string
-    vertexCode = vShaderStream.str();
-    fragmentCode = fShaderStream.str();
-  } catch (std::ifstream::failure e) {
-    std::cout << "ERROR::SHADER::FILE_NOT_SUCCESFULLY_READ" << std::endl;
-  }
-  const char* vShaderCode = vertexCode.c_str();
-  const char* fShaderCode = fragmentCode.c_str();
+  const auto vertex = load_shader_source(vertexPath);
+  const auto fragment = load_shader_source(fragmentPath);
+  const char* vShaderCode = vertex.c_str();
+  const char* fShaderCode = fragment.c_str();
+
 
   // create vertex shader
   unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
