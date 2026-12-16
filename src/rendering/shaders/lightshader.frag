@@ -82,21 +82,31 @@ float CalcShadow(mat4 lightSpaceMatrix, sampler2D shadowMap, vec3 normal, vec3 l
         return 0.0;
 
     float currentDepth = projCoords.z;
-    float bias = 0.0005;
+    // Увеличиваем bias на поверхностях, которые почти касательны к лучу.
+    // Фиксированный малый bias оставлял self-shadowing в виде полос.
+    float bias = max(0.0005, 0.002 * (1.0 - cosTheta));
 
     float shadow = 0.0;
     vec2 texelSize = 1.0 / textureSize(shadowMap, 0);
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
+    for (int x = -4; x <= 4; ++x) {
+        for (int y = -4; y <= 4; ++y) {
             float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
             shadow += (currentDepth - bias > pcfDepth) ? 1.0 : 0.0;
         }
     }
-    return shadow / 9.0;
+    return shadow / 81.0;
 }
 
 uniform samplerCube shadowMapLamp;
 uniform float pointShadowFarPlane;
+
+const vec3 pointShadowKernel[20] = vec3[](
+    vec3( 1,  1,  1), vec3( 1, -1,  1), vec3(-1, -1,  1), vec3(-1,  1,  1),
+    vec3( 1,  1, -1), vec3( 1, -1, -1), vec3(-1, -1, -1), vec3(-1,  1, -1),
+    vec3( 1,  1,  0), vec3( 1, -1,  0), vec3(-1, -1,  0), vec3(-1,  1,  0),
+    vec3( 1,  0,  1), vec3(-1,  0,  1), vec3( 1,  0, -1), vec3(-1,  0, -1),
+    vec3( 0,  1,  1), vec3( 0, -1,  1), vec3( 0, -1, -1), vec3( 0,  1, -1)
+);
 
 float CalcPointShadow(vec3 fragPos, vec3 normal, vec3 lightDir) {
     float cosTheta = dot(normal, lightDir);
@@ -110,18 +120,29 @@ float CalcPointShadow(vec3 fragPos, vec3 normal, vec3 lightDir) {
     if (currentDepth >= pointShadowFarPlane)
         return 0.0;
 
-    float closestDepth = texture(shadowMapLamp, fragToLight).r * pointShadowFarPlane;
-    float bias = 0.01; // В линейных мировых единицах — стабильно на любой дистанции
-    return (currentDepth - bias > closestDepth) ? 1.0 : 0.0;
+    // Карта хранит линейную глубину, поэтому bias задаётся в мировых единицах.
+    float bias = max(0.01, currentDepth * 0.001);
+    float shadow = 0.0;
+    float diskRadius = (1.0 + currentDepth / pointShadowFarPlane) / 30.0;
+    for (int i = 0; i < 20; ++i) {
+        float closestDepth = texture(
+            shadowMapLamp, fragToLight + pointShadowKernel[i] * diskRadius
+        ).r * pointShadowFarPlane;
+        shadow += (currentDepth - bias > closestDepth) ? 1.0 : 0.0;
+    }
+    return shadow / 20.0;
 }
 
 
 // --- ГЛАВНАЯ ФУНКЦИЯ ---
 void main()
 {
-    vec3 norm = Normal;
+    vec3 normS = Normal;
+    vec3 normG = normalize(cross(dFdx(FragPos), dFdy(FragPos)));
     vec3 viewDir = normalize(viewPos - FragPos);
-    norm = faceforward(norm, -viewDir, norm);
+    normS = faceforward(normS, -viewDir, normS);
+    normG = faceforward(normG, -viewDir, normG);
+
 
     vec3 totalDiffuse = vec3(0.0);
     vec3 totalSpecular = vec3(0.0);
@@ -129,10 +150,10 @@ void main()
     // 1. СОЛНЦЕ
     if (useSun) {
         vec3 lightDir = normalize(dirLight.direction);
-        float shadow = CalcShadow(dirLight.lightSpaceMatrix, shadowMapSun, norm, lightDir);
+        float shadow = CalcShadow(dirLight.lightSpaceMatrix, shadowMapSun, normG, lightDir);
 
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, norm, dirLight.color);
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, norm, viewDir, dirLight.color);
+        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, dirLight.color);
+        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, dirLight.color);
     }
 
     // 2. ЛАМПОЧКА
@@ -140,10 +161,10 @@ void main()
         vec3 lightDir = normalize(pointLight.position - FragPos);
         float dist = length(pointLight.position - FragPos);
         float attenuation = CalcAttenuation(dist);
-        float shadow = CalcPointShadow(FragPos, norm, lightDir);
+        float shadow = CalcPointShadow(FragPos, normG, lightDir);
 
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, norm, pointLight.color) * attenuation;
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, norm, viewDir, pointLight.color) * attenuation;
+        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, pointLight.color) * attenuation;
+        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, pointLight.color) * attenuation;
     }
 
     // 3. ПРОЖЕКТОР
@@ -156,10 +177,10 @@ void main()
         float epsilon = spotLight.cutOff - spotLight.outerCutOff;
         float intensity = clamp((theta - spotLight.outerCutOff) / epsilon, 0.0, 1.0);
 
-        float shadow = CalcShadow(spotLight.lightSpaceMatrix, shadowMapSpot, norm, lightDir);
+        float shadow = CalcShadow(spotLight.lightSpaceMatrix, shadowMapSpot, normG, lightDir);
 
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, norm, spotLight.color) * attenuation * intensity;
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, norm, viewDir, spotLight.color) * attenuation * intensity;
+        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, spotLight.color) * attenuation * intensity;
+        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, spotLight.color) * attenuation * intensity;
     }
 
     // Тень гасит только прямой и отраженный свет, фоновый AmbientLight остаётся всегда
