@@ -15,6 +15,6 @@ void main()
 {
 	gl_Position = MVP * vec4(VertexPos, 1.0);
 	FragPos = vec3(model * vec4(VertexPos, 1.0));
-	Normal = VertexNormal;
+	Normal = mat3(transpose(inverse(model))) * VertexNormal;
 	Color = VertexColor;
 }
