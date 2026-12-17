@@ -3,27 +3,64 @@
 
 namespace visual_integrator {
 
-// вся структура посвящена тому, 
+// вся структура посвящена тому,
 // чтобы очень просто и быстро передавали данные из
 // меню в рендер
+enum class DebugView {
+  Shaded,
+  SmoothNormals,
+  GeometricNormals,
+  DiffuseOnly,
+  ShadowVisibility,
+  ShadowDepth,
+  NormalDifference
+};
+enum class DebugLight { Sun, Lamp, Spotlight };
+enum class ShadowFilter { PCF5x5, PoissonDisk };
+
+struct ShadowSettings {
+  float depthBias = .00005f;
+  float normalBias = 1;
+  float filterRadius = 2;
+  bool useRPDB = true;
+  ShadowFilter filter = ShadowFilter::PCF5x5;
+};
+
 struct LightSettings {
+  DebugView debugView = DebugView::Shaded;
+  DebugLight debugLight = DebugLight::Sun;
+  bool wireframeOverlay = false;
+  bool disableShadows = false;
+  int cubeFace = 0;
+  unsigned int depthPreview = 0;
+  ShadowSettings shadows[3] = {{}, {.5f, 1, 2, false, ShadowFilter::PoissonDisk}, {}};
+  float polygonOffsetFactor = 1;
+  float polygonOffsetUnits = 1;
+
+  bool needs_light(DebugLight source) const {
+    if (source == debugLight &&
+        (debugView == DebugView::DiffuseOnly || debugView == DebugView::ShadowVisibility ||
+         debugView == DebugView::ShadowDepth))
+      return true;
+    return source == DebugLight::Sun ? sunLight : source == DebugLight::Lamp ? lamp : spotlight;
+  }
+
   // если выключена, то матрицы света единичные и не мешают
   // если включено, пойдёт игра со светом.
   bool lightgame = false;
 
-  bool sunLight = true;   // бесконечно удалённый источник света
-  bool lamp = false;	   // точечный источник света
-  bool spotlight  = false; // направленный 
+  bool sunLight = true;    // бесконечно удалённый источник света
+  bool lamp = false;       // точечный источник света
+  bool spotlight = false;  // направленный
 
   //--------------BACKGROUND PARAMETRS--------------------
   // интенсивность фонового света
   float back_intensity = 0.200f;
 
- //--------------------------SUN--------------------------
+  //--------------------------SUN--------------------------
   float sun_yaw = 70.0f;
   float sun_pitch = 12.0f;
   glm::vec3 sun_color = glm::vec3(1.0f, 1.0f, 1.0f);
-
 
   //---------------------------LAMP-----------------------
   // Координаты точечного света
@@ -35,11 +72,10 @@ struct LightSettings {
   float spot_outer_cutoff = 17.5f;  // Внешний угол плавного затухания (в градусах)
   glm::vec3 spot_color = glm::vec3(1.0f, 1.0f, 1.0f);
 
-
   //--------------ОБЩИЕ СВОЙСТВА МАТЕРИАЛА----------------------------------
   float specular_intensity = 0.500f;  // Яркость бликов
   float shininess = 32.0f;            // Резкость блика (степень блеска)
-  float diffuse_intensity = 0.800f;   
+  float diffuse_intensity = 0.800f;
 };
 
 }  // namespace visual_integrator

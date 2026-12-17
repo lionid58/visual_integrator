@@ -60,8 +60,18 @@ if(VISUAL_INTEGRATOR_BUILD_TESTS)
       "-DCLANG_FORMAT_EXECUTABLE=${CLANG_FORMAT_EXECUTABLE}"
       -P "${PROJECT_SOURCE_DIR}/tests/format_targets_test.cmake")
   find_package(GTest CONFIG REQUIRED)
-  add_executable(unit_tests tests/smoke_test.cpp "src/mathcore/parser.cpp"  "include/visual_integrator/ui/lightMenu.h" "src/ui/lightMenu.cpp" "include/visual_integrator/ui/LightSettings.h" "include/visual_integrator/ui/SettingMenu.h" "src/ui/SettingMenu.cpp" "include/visual_integrator/mathcore/areaParser.h" "src/mathcore/areaParser.cpp" "include/visual_integrator/mathcore/meshBuilder.h" "src/mathcore/meshBuilder.cpp" "include/visual_integrator/mathcore/Points.h" "include/visual_integrator/rendering/meshbounds.h" "include/visual_integrator/mathcore/meshParameters.h" "include/visual_integrator/rendering/proj2DFrame.h")
+  add_executable(unit_tests tests/mesh_geometry_test.cpp tests/smoke_test.cpp "src/mathcore/parser.cpp"  "include/visual_integrator/ui/lightMenu.h" "src/ui/lightMenu.cpp" "include/visual_integrator/ui/LightSettings.h" "include/visual_integrator/ui/SettingMenu.h" "src/ui/SettingMenu.cpp" "include/visual_integrator/mathcore/areaParser.h" "src/mathcore/areaParser.cpp" "include/visual_integrator/mathcore/meshBuilder.h" "src/mathcore/meshBuilder.cpp" "include/visual_integrator/mathcore/Points.h" "include/visual_integrator/rendering/meshbounds.h" "include/visual_integrator/mathcore/meshParameters.h" "include/visual_integrator/rendering/proj2DFrame.h")
   target_include_directories(unit_tests PRIVATE include)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(OpenGL QUIET COMPONENTS OpenGL EGL)
+    if(TARGET OpenGL::EGL)
+      target_sources(unit_tests PRIVATE tests/shadow_test.cpp src/rendering/renderer.cpp)
+      target_link_options(unit_tests PRIVATE "LINKER:--wrap=glfwGetProcAddress")
+      add_dependencies(unit_tests copy_shaders)
+      target_link_libraries(unit_tests PRIVATE OpenGL::EGL OpenGL::OpenGL)
+      target_compile_definitions(unit_tests PRIVATE SHADER_DIR="${PROJECT_SOURCE_DIR}/src/rendering/shaders/")
+    endif()
+  endif()
   target_link_libraries(unit_tests PRIVATE
     GTest::gtest_main
     muparser::muparser

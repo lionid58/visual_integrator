@@ -18,8 +18,8 @@ uniform bool useLamp;
 uniform bool useSpotlight;
 
 // --- КАРТЫ ТЕНЕЙ ---
-uniform sampler2D shadowMapSun;
-uniform sampler2D shadowMapSpot;
+uniform sampler2DShadow shadowMapSun;
+uniform sampler2DShadow shadowMapSpot;
 
 // --- СТРУКТУРЫ ИСТОЧНИКОВ СВЕТА ---
 struct DirLight {
@@ -62,128 +62,143 @@ float CalcAttenuation(float dist) {
     return 1.0 / (1.0 + 0.09 * dist + 0.032 * (dist * dist));
 }
 
-// Возвращает 1.0, если точка в тени, и 0.0, если освещена
-float CalcShadow(mat4 lightSpaceMatrix, sampler2D shadowMap, vec3 normal, vec3 lightDir) {
-    float cosTheta = dot(normal, lightDir);
-    // Грань отвёрнута от источника — прямой свет на неё не падает
-    if (cosTheta <= 0.0)
-        return 1.0;
-
-    // Смещение в мировых координатах работает одинаково на любом расстоянии
-    float normalOffset = mix(0.015, 0.002, cosTheta);
-    vec4 fragPosLightSpace = lightSpaceMatrix * vec4(FragPos + normal * normalOffset, 1.0);
-
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    projCoords = projCoords * 0.5 + 0.5;
-
-    if (projCoords.z > 1.0 || projCoords.z < 0.0 ||
-        projCoords.x < 0.0 || projCoords.x > 1.0 ||
-        projCoords.y < 0.0 || projCoords.y > 1.0)
-        return 0.0;
-
-    float currentDepth = projCoords.z;
-    // Увеличиваем bias на поверхностях, которые почти касательны к лучу.
-    // Фиксированный малый bias оставлял self-shadowing в виде полос.
-    float bias = max(0.0005, 0.002 * (1.0 - cosTheta));
-
-    float shadow = 0.0;
-    vec2 texelSize = 1.0 / textureSize(shadowMap, 0);
-    for (int x = -4; x <= 4; ++x) {
-        for (int y = -4; y <= 4; ++y) {
-            float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-            shadow += (currentDepth - bias > pcfDepth) ? 1.0 : 0.0;
-        }
-    }
-    return shadow / 81.0;
-}
-
 uniform samplerCube shadowMapLamp;
 uniform float pointShadowFarPlane;
+uniform int debugView, debugLight;
+uniform bool disableShadows, wire;
+uniform float sunWidth, spotWidth;
 
-const vec3 pointShadowKernel[20] = vec3[](
-    vec3( 1,  1,  1), vec3( 1, -1,  1), vec3(-1, -1,  1), vec3(-1,  1,  1),
-    vec3( 1,  1, -1), vec3( 1, -1, -1), vec3(-1, -1, -1), vec3(-1,  1, -1),
-    vec3( 1,  1,  0), vec3( 1, -1,  0), vec3(-1, -1,  0), vec3(-1,  1,  0),
-    vec3( 1,  0,  1), vec3(-1,  0,  1), vec3( 1,  0, -1), vec3(-1,  0, -1),
-    vec3( 0,  1,  1), vec3( 0, -1,  1), vec3( 0, -1, -1), vec3( 0,  1, -1)
+struct ShadowSettings {
+    vec3 biasRadius; // depth bias, normal offset (texels), radius (texels)
+    bool rpdb;
+    bool poisson;
+};
+uniform ShadowSettings settings[3];
+
+const vec2 disk[16] = vec2[](
+    vec2(-.94,-.39), vec2(.94,-.77), vec2(-.09,-.93), vec2(.34,.29),
+    vec2(-.91,.46), vec2(-.81,-.87), vec2(-.38,.28), vec2(.97,.75),
+    vec2(.44,-.98), vec2(.54,-.47), vec2(-.26,-.41), vec2(.79,.19),
+    vec2(-.24,1), vec2(-.81,.91), vec2(.20,.79), vec2(.14,-.14)
 );
 
-float CalcPointShadow(vec3 fragPos, vec3 normal, vec3 lightDir) {
-    float cosTheta = dot(normal, lightDir);
-    if (cosTheta <= 0.0)
-        return 1.0;
-
-    vec3 samplePos = fragPos + normal * mix(0.02, 0.005, cosTheta);
-    vec3 fragToLight = samplePos - pointLight.position;
-    float currentDepth = length(fragToLight);
-
-    if (currentDepth >= pointShadowFarPlane)
-        return 0.0;
-
-    // Карта хранит линейную глубину, поэтому bias задаётся в мировых единицах.
-    float bias = max(0.01, currentDepth * 0.001);
-    float shadow = 0.0;
-    float diskRadius = (1.0 + currentDepth / pointShadowFarPlane) / 30.0;
-    for (int i = 0; i < 20; ++i) {
-        float closestDepth = texture(
-            shadowMapLamp, fragToLight + pointShadowKernel[i] * diskRadius
-        ).r * pointShadowFarPlane;
-        shadow += (currentDepth - bias > closestDepth) ? 1.0 : 0.0;
-    }
-    return shadow / 20.0;
+int sampleCount(ShadowSettings s) {
+    return s.biasRadius.z == 0.0 ? 1 : (s.poisson ? 16 : 25);
 }
 
+vec2 tap(ShadowSettings s, int i) {
+    vec2 offset = s.poisson ? disk[i] * .8 : vec2(i % 5 - 2, i / 5 - 2) * .5;
+    return offset * s.biasRadius.z;
+}
 
-// --- ГЛАВНАЯ ФУНКЦИЯ ---
-void main()
-{
-    vec3 normS = Normal;
-    vec3 normG = normalize(cross(dFdx(FragPos), dFdy(FragPos)));
-    vec3 viewDir = normalize(viewPos - FragPos);
-    normS = faceforward(normS, -viewDir, normS);
-    normG = faceforward(normG, -viewDir, normG);
+float normalOffset(vec3 n, vec3 l, float texel, ShadowSettings s) {
+    float cosine = clamp(dot(n, l), 0.0, 1.0);
+    return s.biasRadius.y * texel * sqrt(1.0 - cosine * cosine);
+}
 
+// Compute derivatives in uniform control flow, before any per-fragment rejection.
+vec2 depthGradient(vec3 p) {
+    vec3 x = dFdx(p), y = dFdy(p);
+    float det = x.x*y.y - y.x*x.y;
+    if (abs(det) <= max(1e-20, 1e-5 * length(x.xy) * length(y.xy))) return vec2(0);
+    vec2 g = vec2(x.z*y.y - x.y*y.z, x.x*y.z - x.z*y.x) / det;
+    return any(isnan(g)) || any(isinf(g)) ? vec2(0) : g;
+}
 
-    vec3 totalDiffuse = vec3(0.0);
-    vec3 totalSpecular = vec3(0.0);
+float visibility2D(mat4 matrix, sampler2DShadow map, vec3 n, vec3 l, int index) {
+    ShadowSettings s = settings[index];
+    vec2 size = vec2(textureSize(map, 0));
+    vec4 clip = matrix * vec4(FragPos, 1);
+    vec3 original = clip.xyz / max(clip.w, 1e-6) * .5 + .5;
+    vec2 gradient = s.rpdb ? depthGradient(original) : vec2(0);
+    float width = index == 0 ? sunWidth : spotWidth * clip.w;
+    vec3 pos = FragPos + n * normalOffset(n, l, width / size.x, s);
+    vec4 shifted = matrix * vec4(pos, 1);
+    if (clip.w <= 0.0 || shifted.w <= 0.0) return 1.0;
+    vec3 p = shifted.xyz / shifted.w * .5 + .5;
+    if (any(lessThan(p, vec3(0))) || any(greaterThan(p, vec3(1)))) return 1.0;
 
-    // 1. СОЛНЦЕ
-    if (useSun) {
-        vec3 lightDir = normalize(dirLight.direction);
-        float shadow = CalcShadow(dirLight.lightSpaceMatrix, shadowMapSun, normG, lightDir);
-
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, dirLight.color);
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, dirLight.color);
+    float sum = 0.0;
+    int count = sampleCount(s);
+    for (int i = 0; i < count; ++i) {
+        vec2 uv = p.xy + tap(s, i) / size;
+        if (s.rpdb) uv = (floor(uv * size) + .5) / size;
+        float z = p.z + dot(gradient, uv - p.xy) - s.biasRadius.x;
+        sum += texture(map, vec3(uv, z));
     }
+    return sum / float(count);
+}
 
-    // 2. ЛАМПОЧКА
-    if (useLamp) {
-        vec3 lightDir = normalize(pointLight.position - FragPos);
-        float dist = length(pointLight.position - FragPos);
-        float attenuation = CalcAttenuation(dist);
-        float shadow = CalcPointShadow(FragPos, normG, lightDir);
-
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, pointLight.color) * attenuation;
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, pointLight.color) * attenuation;
+float visibilityCube(vec3 n, vec3 l) {
+    ShadowSettings s = settings[1];
+    vec3 ray = FragPos - pointLight.position;
+    vec3 a = abs(ray);
+    float texel = 2.0 * max(a.x, max(a.y, a.z)) / float(textureSize(shadowMapLamp, 0).x);
+    ray += n * normalOffset(n, l, texel, s);
+    float depth = length(ray);
+    if (depth < 1e-6 || depth >= pointShadowFarPlane) return 1.0;
+    vec3 axis = ray / depth;
+    vec3 u = normalize(cross(abs(axis.y) < .99 ? vec3(0,1,0) : vec3(1,0,0), axis));
+    vec3 v = cross(axis, u);
+    float sum = 0.0;
+    int count = sampleCount(s);
+    for (int i = 0; i < count; ++i) {
+        vec2 delta = tap(s, i) * texel;
+        float z = texture(shadowMapLamp, ray + u*delta.x + v*delta.y).r * pointShadowFarPlane;
+        sum += step(depth - texel * s.biasRadius.x, z);
     }
+    return sum / float(count);
+}
 
-    // 3. ПРОЖЕКТОР
-    if (useSpotlight) {
-        vec3 lightDir = normalize(spotLight.position - FragPos);
-        float dist = length(spotLight.position - FragPos);
-        float attenuation = CalcAttenuation(dist);
+vec3 lightDirection(int i) {
+    if (i == 0) return normalize(dirLight.direction);
+    vec3 d = (i == 1 ? pointLight.position : spotLight.position) - FragPos;
+    return d / max(length(d), 1e-6);
+}
 
-        float theta = dot(lightDir, normalize(-spotLight.direction));
-        float epsilon = spotLight.cutOff - spotLight.outerCutOff;
-        float intensity = clamp((theta - spotLight.outerCutOff) / epsilon, 0.0, 1.0);
+float visibility(int i, vec3 n, vec3 l) {
+    if (i == 0) return visibility2D(dirLight.lightSpaceMatrix, shadowMapSun, n, l, i);
+    if (i == 1) return visibilityCube(n, l);
+    return visibility2D(spotLight.lightSpaceMatrix, shadowMapSpot, n, l, i);
+}
 
-        float shadow = CalcShadow(spotLight.lightSpaceMatrix, shadowMapSpot, normG, lightDir);
-
-        totalDiffuse += (1.0 - shadow) * CalcDiffuse(lightDir, normS, spotLight.color) * attenuation * intensity;
-        totalSpecular += (1.0 - shadow) * CalcSpecular(lightDir, normS, viewDir, spotLight.color) * attenuation * intensity;
+vec3 directLight(int i, vec3 n, vec3 viewDir, vec3 color) {
+    vec3 l = lightDirection(i);
+    float amount = disableShadows ? 1.0 : visibility(i, n, l);
+    if (dot(n, l) <= 0.0) return vec3(0);
+    if (i > 0) amount *= CalcAttenuation(length((i == 1 ? pointLight.position : spotLight.position) - FragPos));
+    if (i == 2) {
+        float theta = dot(l, normalize(-spotLight.direction));
+        float width = max(spotLight.cutOff - spotLight.outerCutOff, 1e-6);
+        amount *= clamp((theta - spotLight.outerCutOff) / width, 0.0, 1.0);
     }
+    return amount * (Color * CalcDiffuse(l, n, color) + CalcSpecular(l, n, viewDir, color));
+}
 
-    // Тень гасит только прямой и отраженный свет, фоновый AmbientLight остаётся всегда
-    vec3 result = (vec3(AmbientLight) + totalDiffuse) * Color + totalSpecular;
-    FragColor = vec4(result, 1.0f);
+vec3 angleColor(float angle) {
+    if (angle < 15.0) return vec3(0, angle / 15.0, 0);
+    if (angle < 45.0) return vec3((angle - 15.0) / 30.0, 1, 0);
+    return vec3(1, max(0.0, (90.0 - angle) / 45.0), 0);
+}
+
+void main() {
+    if (wire) { FragColor = vec4(.05,.85,1,1); return; }
+    vec3 ns = normalize(Normal);
+    float side = gl_FrontFacing ? 1.0 : -1.0;
+    vec3 ng = normalize(cross(dFdx(FragPos), dFdy(FragPos))) * side;
+    vec3 n = ns * side;
+    vec3 result;
+    if (debugView == 1) result = ns * .5 + .5;
+    else if (debugView == 2) result = ng * .5 + .5;
+    else if (debugView == 3) result = vec3(max(dot(n, lightDirection(debugLight)), 0.0));
+    else if (debugView == 4) result = vec3(visibility(debugLight, n, lightDirection(debugLight)));
+    else if (debugView == 6) result = angleColor(degrees(acos(clamp(dot(ng,ns), -1.0, 1.0))));
+    else {
+        vec3 viewDir = normalize(viewPos - FragPos);
+        result = AmbientLight * Color;
+        if (useSun) result += directLight(0, n, viewDir, dirLight.color);
+        if (useLamp) result += directLight(1, n, viewDir, pointLight.color);
+        if (useSpotlight) result += directLight(2, n, viewDir, spotLight.color);
+    }
+    FragColor = vec4(result, 1);
 }
