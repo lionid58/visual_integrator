@@ -4,6 +4,9 @@
 #include <ranges>
 
 namespace visual_integrator {
+namespace {
+glm::vec3 to_render_space(glm::vec3 v) { return {v.x, v.z, -v.y}; }
+}  // namespace
 
 int MeshBuilder::SetSurface(const std::string& strFunc) {
   surfaceParser.ParseFunc(strFunc);
@@ -53,12 +56,11 @@ void MeshBuilder::TriangulateSurface() {
 
   for (int i = 0; i < localMeshParams->CountNodes; i++) {
     for (int j = 0; j < localMeshParams->CountNodes; j++) {
-      int id[4] = {mesh[i][j], mesh[i + 1][j], mesh[i + 1][j + 1],
-                   mesh[i][j + 1]};
+      int id[4] = {mesh[i][j], mesh[i + 1][j], mesh[i + 1][j + 1], mesh[i][j + 1]};
       // весь квадрат вне области
       if (id[0] == -1 && id[1] == -1 && id[2] == -1 && id[3] == -1) continue;
-      Point2D coord[4] = {GetNodeCoord(i, j), GetNodeCoord(i + 1, j),
-                          GetNodeCoord(i + 1, j + 1), GetNodeCoord(i, j + 1)};
+      Point2D coord[4] = {GetNodeCoord(i, j), GetNodeCoord(i + 1, j), GetNodeCoord(i + 1, j + 1),
+                          GetNodeCoord(i, j + 1)};
 
       // отчищаем массив poly
       for (int tmp_i = 0; tmp_i < 6; tmp_i++) poly[tmp_i] = 0;
@@ -73,8 +75,7 @@ void MeshBuilder::TriangulateSurface() {
 
         bool isGridBorder = (k == 0 && j == 0) ||
                             (k == 1 && i == localMeshParams->CountNodes - 1) ||
-                            (k == 2 && j == localMeshParams->CountNodes - 1) ||
-                            (k == 3 && i == 0);
+                            (k == 2 && j == localMeshParams->CountNodes - 1) || (k == 3 && i == 0);
 
         // если угол нутри добавим его
         if (id[k] != -1) {
@@ -83,8 +84,8 @@ void MeshBuilder::TriangulateSurface() {
 
         // если один из концов внтри, а другой снаружи
         if ((id[k] != -1) != (id[next] != -1)) {
-          Point3D borderPt = (id[k] != -1) ? dichotomy(coord[k], coord[next])
-                                           : dichotomy(coord[next], coord[k]);
+          Point3D borderPt =
+              (id[k] != -1) ? dichotomy(coord[k], coord[next]) : dichotomy(coord[next], coord[k]);
 
           unsigned int newId = static_cast<unsigned int>(surfacePoints.size());
           surfacePoints.push_back(borderPt);
@@ -102,14 +103,13 @@ void MeshBuilder::TriangulateSurface() {
             enterId = newId;
             hasEnter = true;
             if (isGridBorder) {
-              borderEdges.push_back(
-                  {newId, static_cast<unsigned int>(id[next])});
+              borderEdges.push_back({newId, static_cast<unsigned int>(id[next])});
             }
           }
         } else if (id[k] != -1 && isGridBorder) {
           // Оба конца внутри и лежат на внешнем краю сетки
-          borderEdges.push_back({static_cast<unsigned int>(id[k]),
-                                 static_cast<unsigned int>(id[next])});
+          borderEdges.push_back(
+              {static_cast<unsigned int>(id[k]), static_cast<unsigned int>(id[next])});
         }
       }
 
@@ -158,14 +158,14 @@ void MeshBuilder::TriangulateSurface() {
 }
 
 void MeshBuilder::BuildBottomAndWalls() {
-  const unsigned int topVertexCount =
-      static_cast<unsigned int>(surfacePoints.size());
+  const unsigned int topVertexCount = static_cast<unsigned int>(surfacePoints.size());
   const size_t topIndexCount = surfaceIndices.size();
 
   if (topVertexCount == 0) return;
 
+  pointsNormals.resize(2 * topVertexCount, glm::vec3(0, 0, -1));
   // Проецируем все верхние вершины на плоскость z = 0
-  surfacePoints.reserve(topVertexCount * 2);
+  surfacePoints.reserve(topVertexCount * 2 + 4 * borderEdges.size());
   for (unsigned int i = 0; i < topVertexCount; ++i) {
     Point3D pt = surfacePoints[i];
     surfacePoints.emplace_back(pt.x, pt.y, 0.0);
@@ -185,16 +185,21 @@ void MeshBuilder::BuildBottomAndWalls() {
 
   // Вертикальные боковые стенки по контуру области
   for (const auto& [topA, topB] : borderEdges) {
-    unsigned int botA = topA + topVertexCount;
-    unsigned int botB = topB + topVertexCount;
-
-    surfaceIndices.push_back(topA);
-    surfaceIndices.push_back(botA);
-    surfaceIndices.push_back(botB);
-
-    surfaceIndices.push_back(topA);
-    surfaceIndices.push_back(botB);
-    surfaceIndices.push_back(topB);
+    // Keep the contour indices for XY projection. Each wall has a hard edge.
+    const auto a = surfacePoints[topA];
+    const auto b = surfacePoints[topB];
+    // Below the base the same indices wind in reverse. A crossing segment
+    // still straddles z = 0, so no single normal can match both triangles.
+    glm::vec3 outward(b.y - a.y, a.x - b.x, 0);
+    if (a.z <= 0 && b.z <= 0) outward = -outward;
+    pointsNormals.insert(pointsNormals.end(), 4,
+                         glm::length(outward) > 0 ? glm::normalize(outward) : glm::vec3(0));
+    const auto first = static_cast<unsigned int>(surfacePoints.size());
+    for (auto id : {topA, topB, topA + topVertexCount, topB + topVertexCount}) {
+      surfacePoints.push_back(surfacePoints[id]);
+    }
+    surfaceIndices.insert(surfaceIndices.end(),
+                          {first, first + 2, first + 3, first, first + 3, first + 1});
   }
 }
 
@@ -224,8 +229,8 @@ Point2D MeshBuilder::GetNodeCoord(int i, int j) const {
 void MeshBuilder::Build() {
   InitMesh();
   TriangulateSurface();
-  BuildBottomAndWalls();
   ComputeNormals();
+  BuildBottomAndWalls();
   PackVertices();
 }
 
@@ -260,29 +265,26 @@ void MeshBuilder::PackVertices() {
     mathMaxPt.y = std::max(mathMaxPt.y, my);
     mathMaxPt.z = std::max(mathMaxPt.z, mz);
 
-    float gx = static_cast<float>(pt.x);
-    float gy = static_cast<float>(pt.z);
-    float gz = static_cast<float>(-pt.y);
+    const auto position = to_render_space({mx, my, mz});
 
-    minPt.x = std::min(minPt.x, gx);
-    minPt.y = std::min(minPt.y, gy);
-    minPt.z = std::min(minPt.z, gz);
+    minPt.x = std::min(minPt.x, position.x);
+    minPt.y = std::min(minPt.y, position.y);
+    minPt.z = std::min(minPt.z, position.z);
 
-    maxPt.x = std::max(maxPt.x, gx);
-    maxPt.y = std::max(maxPt.y, gy);
-    maxPt.z = std::max(maxPt.z, gz);
+    maxPt.x = std::max(maxPt.x, position.x);
+    maxPt.y = std::max(maxPt.y, position.y);
+    maxPt.z = std::max(maxPt.z, position.z);
 
-    renderVertices.push_back(gx);
-    renderVertices.push_back(gy);
-    renderVertices.push_back(gz);
+    renderVertices.push_back(position.x);
+    renderVertices.push_back(position.y);
+    renderVertices.push_back(position.z);
 
     renderVertices.push_back(r);
     renderVertices.push_back(g);
     renderVertices.push_back(b);
 
-    renderVertices.push_back(n.x);
-    renderVertices.push_back(n.y);
-    renderVertices.push_back(n.z);
+    const auto normal = to_render_space(n);
+    renderVertices.insert(renderVertices.end(), {normal.x, normal.y, normal.z});
     bounds.mathMin = mathMinPt;
     bounds.mathMax = mathMaxPt;
   }
@@ -313,23 +315,20 @@ void MeshBuilder::PackVertices() {
   BuildSideProjection(1, projYZVertices);  // проекция на YZ
 }
 
-void MeshBuilder::SetMeshParams(MeshParameters* meshParams) {
-  localMeshParams = meshParams;
-}
+void MeshBuilder::SetMeshParams(MeshParameters* meshParams) { localMeshParams = meshParams; }
 
 void MeshBuilder::ComputeNormals() {
   pointsNormals = std::vector<glm::vec3>(surfacePoints.size(), {0, 0, 0});
   for (const auto& triangelInd : surfaceIndices | std::views::chunk(3)) {
-    auto normal = glm::cross(surfacePoints.at(triangelInd[1]).get() -
-                                 surfacePoints.at(triangelInd[0]).get(),
-                             surfacePoints.at(triangelInd[2]).get() -
-                                 surfacePoints.at(triangelInd[0]).get());
+    auto normal =
+        glm::cross(surfacePoints.at(triangelInd[1]).get() - surfacePoints.at(triangelInd[0]).get(),
+                   surfacePoints.at(triangelInd[2]).get() - surfacePoints.at(triangelInd[0]).get());
     for (const auto& ind : triangelInd) {
       pointsNormals.at(ind) += normal;
     }
   }
   for (auto& normal : pointsNormals) {
-    normal = glm::normalize(normal);
+    normal = glm::length(normal) > 0 ? glm::normalize(normal) : glm::vec3(0, 0, 1);
   }
 }
 
