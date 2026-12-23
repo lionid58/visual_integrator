@@ -3,4 +3,6 @@
 /vcpkg_installed/
 .cache/
 compile_commands.json
-*.ini
+/imgui.ini
+/*.docx
+/*.pdf

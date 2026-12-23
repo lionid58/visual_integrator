@@ -1,5 +1,6 @@
 #include "visual_integrator/rendering/renderer.h"
 
+#include "ray_renderer.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <glad/glad.h>
@@ -62,6 +63,7 @@ Renderer::Renderer() {
   if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
     throw std::runtime_error("Failed to load OpenGL");
   }
+  rays = std::make_unique<RayTracingRenderer>();
   // Шейдеров несколько, так что собиаем их в конструкторе
   basicshaderProgram =
       BuildShader("shaders/shader.vert", "shaders/shader.frag");
@@ -457,72 +459,89 @@ void Renderer::InitProjXY() {
   glBindVertexArray(0);
 }
 
-void Renderer::render_frame() const {
+void Renderer::render_frame() {
   auto& settings = *localLightsettings;
-  if ((settings.debugView == DebugView::Shaded && !settings.disableShadows) ||
-      settings.debugView == DebugView::ShadowVisibility ||
-      settings.debugView == DebugView::ShadowDepth)
-    RenderShadowPass();
-  if (settings.debugView == DebugView::ShadowDepth) render_depth_preview();
-
-  // тут мы назначаем окно
-  int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
-  glViewport(
-      spaceForProj * menuWinWidth, 0,
-      screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth,
-      screenHeight);
-  // я очень захотел сиреневое окно, оно крутое
-  float intensity = 1.0;
-  if (localLightsettings->lightgame)
-    intensity = localLightsettings->back_intensity;
-  glClearColor(intensity * 42.0f / 255.0, intensity * 42.0f / 255.0,
-               intensity * 53.0f / 255, 1.0f);
-  // и отчищаем цвета
+  int x = settings.lightgame ? 0 : menuWinWidth;
+  int w = screenWidth - x - (settings.lightgame ? 0 : projWinWidth);
+  if (screenHeight <= 0 || w <= 0) return;
+  glm::vec3 bg = settings.background * (settings.lightgame ? settings.back_intensity : 1.f);
+  glClearColor(bg.x, bg.y, bg.z, 1);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-  int uni_MVP = 0, uni_model = 0;
-
-  glUseProgram(lightshaderProgram);
-
-  // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
-  // матрицы, так как эта строка одинакова, то будем искать её один раз
-  uni_MVP = glGetUniformLocation(lightshaderProgram, "MVP");
-  uni_model = glGetUniformLocation(lightshaderProgram, "model");
-  RenderLightGame();
-  // рисуем основную штуку:
-  // отправляем нужные матрицы свободные или орбитные
-  // свободная - управление на WASD
-  // орбитная - только вокруг обьекта
-
-  glUniformMatrix4fv(uni_model, 1, GL_FALSE, glm::value_ptr(mainModel));
-  glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
-  // рисуем
-  glBindVertexArray(VAO);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-  glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
-
-  if (settings.wireframeOverlay) {
-    glUniform1i(glGetUniformLocation(lightshaderProgram, "wire"), 1);
-    GLint mode[2];
-    GLboolean writeDepth;
-    GLfloat factor, units;
-    const bool offset = glIsEnabled(GL_POLYGON_OFFSET_LINE);
-    glGetIntegerv(GL_POLYGON_MODE, mode);
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &writeDepth);
-    glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &factor);
-    glGetFloatv(GL_POLYGON_OFFSET_UNITS, &units);
-    glEnable(GL_POLYGON_OFFSET_LINE);
-    glPolygonOffset(-1, -1);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    glDepthMask(GL_FALSE);
-    glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
-    glDepthMask(writeDepth);
-    glPolygonMode(GL_FRONT_AND_BACK, mode[0]);
-    if (!offset) glDisable(GL_POLYGON_OFFSET_LINE);
-    glPolygonOffset(factor, units);
-    glUniform1i(glGetUniformLocation(lightshaderProgram, "wire"), 0);
+  bool trace = settings.rays.enabled && settings.debugView == DebugView::Shaded;
+  if (trace) {
+    try {
+      rays->draw(*this, settings, main_MVP, mainModel, activeCamera, activeFront,
+                 {x, 0, w, screenHeight}, bg);
+      settings.rays.error.clear();
+    } catch (const std::exception& e) {
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glActiveTexture(GL_TEXTURE0);
+      settings.rays.error = e.what();
+      settings.rays.enabled = trace = false;
+    }
   }
-  for (int i = 0; i < 3; i++) glBindSampler(i, 0);
+  if (!trace) {
+    if ((settings.debugView == DebugView::Shaded && !settings.disableShadows) ||
+        settings.debugView == DebugView::ShadowVisibility ||
+        settings.debugView == DebugView::ShadowDepth)
+      RenderShadowPass();
+    if (settings.debugView == DebugView::ShadowDepth) render_depth_preview();
+    glViewport(x, 0, w, screenHeight);
+    if (settings.show_grid && settings.debugView == DebugView::Shaded) {
+      glBindVertexArray(VAO);
+      try {
+        rays->draw_grid(*this, settings, main_MVP, mainModel, bg);
+      } catch (const std::exception& e) {
+        settings.show_grid = false;
+        settings.rays.error = e.what();
+      }
+    }
+  }
+  if (!trace || settings.wireframeOverlay) {
+    int uni_MVP = 0, uni_model = 0;
+
+    glUseProgram(lightshaderProgram);
+
+    // эта строка ищет строку MVP в таблице шейдеров, чтобы туда отправить
+    // матрицы, так как эта строка одинакова, то будем искать её один раз
+    uni_MVP = glGetUniformLocation(lightshaderProgram, "MVP");
+    uni_model = glGetUniformLocation(lightshaderProgram, "model");
+    RenderLightGame();
+    // рисуем основную штуку:
+    // отправляем нужные матрицы свободные или орбитные
+    // свободная - управление на WASD
+    // орбитная - только вокруг обьекта
+
+    glUniformMatrix4fv(uni_model, 1, GL_FALSE, glm::value_ptr(mainModel));
+    glUniformMatrix4fv(uni_MVP, 1, GL_FALSE, glm::value_ptr(main_MVP));
+    // рисуем
+    glBindVertexArray(VAO);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    if (!trace) glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
+
+    if (settings.wireframeOverlay) {
+      glUniform1i(glGetUniformLocation(lightshaderProgram, "wire"), 1);
+      GLint mode[2];
+      GLboolean writeDepth;
+      GLfloat factor, units;
+      const bool offset = glIsEnabled(GL_POLYGON_OFFSET_LINE);
+      glGetIntegerv(GL_POLYGON_MODE, mode);
+      glGetBooleanv(GL_DEPTH_WRITEMASK, &writeDepth);
+      glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &factor);
+      glGetFloatv(GL_POLYGON_OFFSET_UNITS, &units);
+      glEnable(GL_POLYGON_OFFSET_LINE);
+      glPolygonOffset(-1, -1);
+      glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+      glDepthMask(GL_FALSE);
+      glDrawElements(GL_TRIANGLES, vertexCount, GL_UNSIGNED_INT, 0);
+      glDepthMask(writeDepth);
+      glPolygonMode(GL_FRONT_AND_BACK, mode[0]);
+      if (!offset) glDisable(GL_POLYGON_OFFSET_LINE);
+      glPolygonOffset(factor, units);
+      glUniform1i(glGetUniformLocation(lightshaderProgram, "wire"), 0);
+    }
+    for (int i = 0; i < 3; i++) glBindSampler(i, 0);
+  }
   if (!localLightsettings->lightgame) {
     glUseProgram(basicshaderProgram);
     // рисуем оси:
@@ -560,13 +579,15 @@ void Renderer::render_frame() const {
   }
 }
 
-void Renderer::SetSize(int framebuffer_width, int framebuffer_height,
-                       int menuSize) {
+void Renderer::SetSize(int framebuffer_width, int framebuffer_height, int menuSize) {
+  bool resized = screenWidth != framebuffer_width || screenHeight != framebuffer_height ||
+                 menuWinWidth != menuSize;
   screenWidth = framebuffer_width;
   screenHeight = framebuffer_height;
   menuWinWidth = menuSize;
 
   projWinWidth = framebuffer_width / 5;
+  if (resized && localLightsettings && screenHeight > 0) BuildViewMatrixs();
 }
 void Renderer::SetLightData(LightSettings* light) {
   localLightsettings = light;
@@ -575,31 +596,29 @@ void Renderer::SetLightData(LightSettings* light) {
 void Renderer::SetVideoData() {
   // этот массив позже станет изменяемым по нажатию кнопки "start"
   float vertices[] = {// positions         // colors
-                      -0.5f, -0.5f, -0.5f, 1.0f, 1.0f,  0.0f, -0.5f, -0.5f,
-                      0.5f,  1.0f,  0.0f,  0.0f, -0.5f, 0.5f, -0.5f, 0.0f,
-                      0.0f,  1.0f,  -0.5f, 0.5f, 0.5f,  0.0f, 1.0f,  0.0f,
-                      0.5f,  -0.5f, -0.5f, 0.0f, 1.0f,  0.0f, 0.5f,  -0.5f,
-                      0.5f,  0.0f,  0.0f,  1.0f, 0.5f,  0.5f, -0.5f, 1.0f,
-                      0.0f,  0.0f,  0.5f,  0.5f, 0.5f,  1.0f, 1.0f,  0.0f};
+                      -0.5f, -0.5f, -0.5f, 1.0f, 1.0f, 0.0f, -0.5f, -0.5f, 0.5f, 1.0f, 0.0f, 0.0f,
+                      -0.5f, 0.5f,  -0.5f, 0.0f, 0.0f, 1.0f, -0.5f, 0.5f,  0.5f, 0.0f, 1.0f, 0.0f,
+                      0.5f,  -0.5f, -0.5f, 0.0f, 1.0f, 0.0f, 0.5f,  -0.5f, 0.5f, 0.0f, 0.0f, 1.0f,
+                      0.5f,  0.5f,  -0.5f, 1.0f, 0.0f, 0.0f, 0.5f,  0.5f,  0.5f, 1.0f, 1.0f, 0.0f};
 
-  unsigned int indices[] = {0, 1, 4, 1, 5, 4, 2, 7, 3, 2, 6, 7,
-                            0, 6, 2, 0, 4, 6, 1, 3, 7, 1, 5, 7,
-                            0, 2, 3, 0, 3, 1, 4, 7, 6, 4, 5, 7};
+  unsigned int indices[] = {0, 1, 4, 1, 5, 4, 2, 7, 3, 2, 6, 7, 0, 6, 2, 0, 4, 6,
+                            1, 3, 7, 1, 5, 7, 0, 2, 3, 0, 3, 1, 4, 7, 6, 4, 5, 7};
 
-  vertexCount = 36;
-
-  // эти строки передают данные на видеокарту
-  // это вершины в локальных координатах
-  glBindVertexArray(VAO);
-  glBindBuffer(GL_ARRAY_BUFFER, VBO);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-  // это индесы вершин, чтобы в массиве вершин были только уникальные
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-  glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices,
-               GL_STATIC_DRAW);
-
-  // для красоты добавим оси координат (как у всех нормальных людей)
-  // в правый верхний угол
+  std::vector<float> cube;
+  std::vector<unsigned> faces;
+  for (int i = 0; i < 36; i += 3) {
+    auto pos = [&](int k) { return glm::make_vec3(vertices + indices[i + k] * 6); };
+    auto n = glm::normalize(glm::cross(pos(1) - pos(0), pos(2) - pos(0)));
+    bool reverse = glm::dot(n, pos(0)) < 0;
+    if (reverse) n = -n;
+    for (int j = 0; j < 3; j++) {
+      auto p = vertices + indices[i + (reverse ? 2 - j : j)] * 6;
+      faces.push_back(faces.size());
+      cube.insert(cube.end(), p, p + 6);
+      cube.insert(cube.end(), {n.x, n.y, n.z});
+    }
+  }
+  UpdateMesh(cube, faces);
 }
 
 unsigned int Renderer::BuildShader(const char* vertexPath,
@@ -645,30 +664,29 @@ unsigned int Renderer::BuildShader(const char* vertexPath,
   glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
   if (!success) {
     glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
-    std::cout << "ERROR::SHADER::PROGRAM::LINKING_FAILED\n"
-              << infoLog << std::endl;
+    std::cout << "ERROR::SHADER::PROGRAM::LINKING_FAILED\n" << infoLog << std::endl;
   }
   // delete shaders; they’re linked into our program and no longer necessary
   glDeleteShader(vertexShader);
   glDeleteShader(fragmentShader);
+  if (!success) {
+    glDeleteProgram(shaderProgram);
+    throw std::runtime_error(std::string(fragmentPath) + " " + infoLog);
+  }
   glUseProgram(shaderProgram);
   return shaderProgram;
 }
 
 void Renderer::BuildViewMatrixs() {
   int spaceForProj = (!localLightsettings->lightgame ? 1 : 0);
-  int screemWindth_tmp = std::max(1, screenWidth - spaceForProj * projWinWidth -
-                                         spaceForProj * menuWinWidth);
-  glm::mat4 mainProj =
-      glm::perspective(glm::radians(60.0f),
-                       (float)(screemWindth_tmp) / screenHeight, 0.1f, 100.0f);
-  activeCamera =
-      localLightsettings->lightgame ? cameraPos : glm::vec3(0, 0, distance);
-  activeFront =
-      localLightsettings->lightgame ? cameraFront : glm::vec3(0, 0, -1);
+  int screemWindth_tmp =
+      std::max(1, screenWidth - spaceForProj * projWinWidth - spaceForProj * menuWinWidth);
+  glm::mat4 mainProj = glm::perspective(
+      glm::radians(60.0f), (float)(screemWindth_tmp) / std::max(1, screenHeight), 0.1f, 100.0f);
+  activeCamera = localLightsettings->lightgame ? cameraPos : glm::vec3(0, 0, distance);
+  activeFront = localLightsettings->lightgame ? cameraFront : glm::vec3(0, 0, -1);
   mainModel = rotMatrix;
-  const auto mainView =
-      glm::lookAt(activeCamera, activeCamera + activeFront, cameraUp);
+  const auto mainView = glm::lookAt(activeCamera, activeCamera + activeFront, cameraUp);
   main_MVP = mainProj * mainView * mainModel;
   if (!localLightsettings->lightgame) {
     //-----------------AXES MATRIX------------------
@@ -1243,6 +1261,7 @@ void Renderer::RenderShadowPass() const {
 
 void Renderer::UpdateMesh(std::span<const float> vertices,
                           std::span<const unsigned int> indices) {
+  rays->update(vertices,indices);
   if (vertices.empty() || indices.empty()) {
     vertexCount = 0;
     return;
