@@ -35,7 +35,7 @@ bool diagnostics(LightSettings& l) {
     }
     ImGui::End();
   }
-  if (ImGui::CollapsingHeader("Shadow Settings")) {
+  if (ImGui::CollapsingHeader("Shadow Settings (raster)")) {
     changed |= choice("Source", l.debugLight, "Sun\0Lamp\0Spotlight\0");
     int i = static_cast<int>(l.debugLight);
     auto& s = l.shadows[i];
@@ -66,9 +66,46 @@ bool diagnostics(LightSettings& l) {
 bool LightMenu::LightShow() {
   bool changed = diagnostics(*localLightsettings);
   changed |= ImGui::Checkbox("start light game", &localLightsettings->lightgame);
-  // if (!localLightsettings->lightgame) changed = changed;
+  auto& rt = localLightsettings->rays;
+  if (ImGui::Checkbox("Enable Ray Tracing", &rt.enabled)) rt.error.clear();
+  if (!rt.error.empty()) ImGui::TextWrapped("%s", rt.error.c_str());
+  if (rt.enabled && localLightsettings->debugView != DebugView::Shaded)
+    ImGui::TextWrapped("Ray tracing paused in diagnostic views.");
+  if (ImGui::CollapsingHeader("Ray Tracing Settings")) {
+    ImGui::SliderInt("Max bounces", &rt.bounces, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp);
+    float scale = rt.scale * 100;
+    if (ImGui::SliderFloat("Render scale", &scale, 25, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+      rt.scale = scale / 100;
+    if (ImGui::Button("Reset tracing settings")) {
+      rt.bounces = 4;
+      rt.scale = .75f;
+    }
+  }
+  if (ImGui::CollapsingHeader("Surface Material")) {
+    ImGui::TextDisabled("Ray tracing only");
+    choice("Material", rt.type, "Metal\0Glass\0Stone\0");
+    auto& m = rt.material();
+    ImGui::ColorEdit3("Base color", &m.color.x);
+    bool glass = rt.type == MaterialType::Glass;
+    auto slider = [](const char* name, float& v, float min = 0, float max = 1) {
+      ImGui::SliderFloat(name, &v, min, max, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    };
+    slider(glass ? "Fresnel strength" : "Reflectivity", m.reflection);
+    if (glass) {
+      slider("Transparency", m.transparency);
+      slider("Refraction index", m.ior, 1, 2.5);
+      slider("Absorption", m.absorption, 0, 3);
+    }
+    if (ImGui::Button("Reset material")) rt.reset_material();
+  }
   //--------------BACKGROUND--------------------
-  ImGui::SeparatorText("BACKGROUND");
+  ImGui::SeparatorText("ENVIRONMENT");
+  ImGui::ColorEdit3("Background", &localLightsettings->background.x);
+  ImGui::Checkbox("Grid plane", &localLightsettings->show_grid);
+  if (localLightsettings->show_grid) {
+    ImGui::ColorEdit3("Plane color", &localLightsettings->plane_color.x);
+    ImGui::ColorEdit3("Grid lines", &localLightsettings->grid_color.x);
+  }
   // ImGui::Checkbox("background light", &localLightsettings->back_Light);
   ImGui::SliderFloat("intensity", &localLightsettings->back_intensity, 0.0f, 1.0f, "%.3f");
 
@@ -112,7 +149,7 @@ bool LightMenu::LightShow() {
   }
 
   //--------------SURFACE / REFLECTION--------------------
-  ImGui::SeparatorText("SURFACE MATERIAL");
+  ImGui::SeparatorText("RASTER MATERIAL");
   ImGui::SliderFloat("diffuse intensity", &localLightsettings->diffuse_intensity, 0.0f, 2.0f,
                      "%.3f");
   ImGui::SliderFloat("specular intensity", &localLightsettings->specular_intensity, 0.0f, 2.0f,

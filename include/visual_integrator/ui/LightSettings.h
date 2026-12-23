@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <string>
 
 namespace visual_integrator {
 
@@ -26,7 +27,28 @@ struct ShadowSettings {
   ShadowFilter filter = ShadowFilter::PCF5x5;
 };
 
+enum class MaterialType { Metal, Glass, Stone };
+struct MaterialSettings {
+  glm::vec3 color;
+  float reflection;
+  float transparency = .95f, ior = 1.5f, absorption = .15f;
+};
+struct RayTracingSettings {
+  bool enabled = false;
+  int bounces = 4;
+  float scale = .75f;
+  MaterialType type = MaterialType::Metal;
+  MaterialSettings materials[3] = {
+      {{.85f, .88f, .94f}, .9f}, {{.65f, .89f, 1}, 1}, {{.52f, .5f, .48f}, .03f}};
+  std::string error;
+  MaterialSettings& material() { return materials[static_cast<int>(type)]; }
+  void reset_material() { material() = RayTracingSettings{}.materials[static_cast<int>(type)]; }
+};
 struct LightSettings {
+  RayTracingSettings rays;
+  bool show_grid = true;
+  glm::vec3 background = glm::vec3(42, 42, 53) / 255.f;
+  glm::vec3 plane_color{.28f, .30f, .35f}, grid_color{.57f, .62f, .70f};
   DebugView debugView = DebugView::Shaded;
   DebugLight debugLight = DebugLight::Sun;
   bool wireframeOverlay = false;

@@ -242,3 +242,164 @@ TEST_F(ShadowTest, MeshDiagnosticsAndDepthPreview) {
   render(DebugView::Shaded);
 }
 }  // namespace
+
+TEST_F(ShadowTest, RayTracingSwitchAndMaterials) {
+  using namespace visual_integrator;
+  Renderer r;
+  LightSettings l;
+  r.SetLightData(&l);
+  r.SetSize(256, 256, 0);
+  r.SetVideoData();
+  l.sun_yaw = 90;
+  l.sun_pitch = 0;
+  l.rays.enabled = true;
+  r.BuildViewMatrixs();
+  auto sample = [&]() {
+    r.render_frame();
+    float rgb[3]{};
+    glReadPixels(102, 128, 1, 1, GL_RGB, GL_FLOAT, rgb);
+    EXPECT_TRUE(l.rays.error.empty()) << l.rays.error;
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    return rgb[0];
+  };
+  float metal = sample();
+  EXPECT_GT(metal, .4);
+  l.rays.type = MaterialType::Stone;
+  float stone = sample();
+  EXPECT_LT(stone, metal);
+  l.rays.type = MaterialType::Glass;
+  l.rays.scale = .5;
+  l.sunLight = false;
+  float glass = sample();
+  l.rays.material().absorption = 3;
+  EXPECT_LT(sample(), glass);
+  l.lightgame = true;
+  r.MoveCamera(0, -1, -1, .8);
+  r.BuildViewMatrixs();
+  sample();
+  l.wireframeOverlay = true;
+  sample();
+  l.wireframeOverlay = false;
+  l.debugView = DebugView::SmoothNormals;
+  sample();
+  l.debugView = DebugView::Shaded;
+  r.UpdateMesh({}, {});
+  EXPECT_NEAR(sample(), 42 * .2 / 255, .005);
+  l.rays.enabled = false;
+  sample();
+}
+
+TEST_F(ShadowTest, RayMeshAndOcclusion) {
+  using namespace visual_integrator;
+  Renderer r;
+  LightSettings l;
+  r.SetLightData(&l);
+  r.SetSize(160, 128, 0);
+  MeshParameters params;
+  MeshBuilder mesh;
+  mesh.SetMeshParams(&params);
+  mesh.SetSurface("2");
+  mesh.SetArea("");
+  l.rays.enabled = true;
+  l.rays.scale = 1;
+  l.rays.type = MaterialType::Stone;
+  for (int n : {8, 80, 256}) {
+    params.CountNodes = n;
+    mesh.Build();
+    r.UpdateMesh(mesh.GetVertices(), mesh.GetIndices());
+    r.FitCameraToBounds(mesh.GetBounds());
+    r.BuildViewMatrixs();
+    r.render_frame();
+    EXPECT_TRUE(l.rays.enabled) << l.rays.error;
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+  }
+  // A blocker beside the viewing ray lies between the lamp and the white wall.
+  std::vector<float> v;
+  std::vector<unsigned> ids;
+  auto quad = [&](float x, float z, float size) {
+    unsigned i = v.size() / 9;
+    for (auto p : {glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, 1)})
+      v.insert(v.end(), {x + p.x * size, p.y * size, z, 1, 1, 1, 0, 0, 1});
+    ids.insert(ids.end(), {i, i + 1, i + 2, i, i + 2, i + 3});
+  };
+  quad(0, 0, 3);
+  quad(1, 1, .65);
+  r.UpdateMesh(v, ids);
+  l.sunLight = false;
+  l.lamp = true;
+  l.point_light_pos = {2, 0, 2};
+  l.rays.material().reflection = 0;
+  l.back_intensity = 0;
+  r.BuildViewMatrixs();
+  auto sample = [&]() {
+    r.render_frame();
+    float pixel;
+    glReadPixels(64, 64, 1, 1, GL_RED, GL_FLOAT, &pixel);
+    EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    return pixel;
+  };
+  EXPECT_LT(sample(), .02);
+  l.disableShadows = true;
+  EXPECT_GT(sample(), .25);
+  l.disableShadows = false;
+  l.lamp = false;
+  l.spotlight = true;
+  EXPECT_GT(sample(), .05);
+}
+
+TEST_F(ShadowTest, GridAndBackgroundColors) {
+  using namespace visual_integrator;
+  Renderer r;
+  LightSettings l;
+  r.SetLightData(&l);
+  r.SetSize(256, 256, 0);
+  r.UpdateMesh({}, {});
+  l.background = {1, 0, 0};
+  l.plane_color = l.grid_color = {0, 1, 0};
+  for (bool trace : {false, true}) {
+    l.rays.enabled = trace;
+    for (bool show : {true, false}) {
+      l.show_grid = show;
+      r.render_frame();
+      float rgb[3];
+      glReadPixels(100, 20, 1, 1, GL_RGB, GL_FLOAT, rgb);
+      EXPECT_NEAR(rgb[1], show ? 1 : 0, .01);
+      glReadPixels(100, 230, 1, 1, GL_RGB, GL_FLOAT, rgb);
+      EXPECT_NEAR(rgb[0], 1, .01);
+      EXPECT_EQ(l.rays.enabled, trace);
+      EXPECT_EQ(glGetError(), GL_NO_ERROR);
+    }
+  }
+}
+
+TEST_F(ShadowTest, SecondaryRaysSeePlane) {
+  using namespace visual_integrator;
+  Renderer r;
+  LightSettings l;
+  r.SetLightData(&l);
+  r.SetSize(256, 256, 0);
+  r.SetVideoData();
+  r.BuildViewMatrixs();
+  l.rays.enabled = true;
+  l.rays.scale = 1;
+  l.sunLight = false;
+  l.background = glm::vec3(0);
+  l.plane_color = l.grid_color = glm::vec3(1);
+  l.back_intensity = 0;
+  // The lower front face reflects down. A transmitted ray exits through
+  // the back face and reaches the floor further away.
+  for (auto type : {MaterialType::Metal, MaterialType::Glass}) {
+    l.rays.type = type;
+    auto sample = [&](bool enabled) {
+      l.show_grid = enabled;
+      r.render_frame();
+      float pixel;
+      glReadPixels(102, 90, 1, 1, GL_RED, GL_FLOAT, &pixel);
+      EXPECT_EQ(glGetError(), GL_NO_ERROR);
+      EXPECT_TRUE(l.rays.enabled);
+      return pixel;
+    };
+    EXPECT_LT(sample(false), .01);
+    EXPECT_GT(sample(true), .4);
+  }
+}

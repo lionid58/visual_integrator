@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@
 
 namespace visual_integrator {
 
+class RayTracingRenderer;
 class Renderer {
  public:
   // Requires a current OpenGL context that outlives this renderer.
@@ -63,6 +65,7 @@ class Renderer {
   void UpdateProjXY(const std::vector<float>& vertices);
 
  private:
+  std::unique_ptr<RayTracingRenderer> rays;
   LightSettings* localLightsettings = nullptr;
 
   /*
@@ -70,11 +73,12 @@ class Renderer {
   // VBO - vertices buffer object
   // EBO - element buffer object
   */
-  unsigned int VAO, VBO, EBO, basicshaderProgram, lightshaderProgram, shadowShaderProgram;
+  unsigned int VAO, VBO, EBO, basicshaderProgram, lightshaderProgram,
+      shadowShaderProgram;
   // это для осей координат и источника света
   unsigned int axes_VAO, axes_VBO, lightSourse_VAO, lightSourse_VBO;
 
-  int screenWidth, screenHeight, vertexCount = 0;
+  int screenWidth{}, screenHeight{}, vertexCount = 0;
   // матрица накопления вращения
   glm::mat4 rotMatrix = glm::mat4(1.0f);
   // MVP матрицы - это произведение матрц модели * взгляда * проекции
@@ -139,7 +143,7 @@ class Renderer {
 
   void InitPointShadowMap();
   // рисование проекций
-  int menuWinWidth;
+  int menuWinWidth{};
   int projWinWidth;
   void RenderProjection() const;
 
